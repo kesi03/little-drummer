@@ -42,7 +42,7 @@ enum {
 };
 
 static const char *const MODE_CHOICES[2] = { "BEAT", "DRUM" };
-static const char *const SYNC_CHOICES[2] = { "FREE", "HOST" };
+static const char *const SYNC_CHOICES[2] = { "FILE", "DAW" };
 static const char *const PAD_CHOICES[16] = {
   "PAD 1", "PAD 2", "PAD 3", "PAD 4", "PAD 5", "PAD 6", "PAD 7", "PAD 8",
   "PAD 9", "PAD 10", "PAD 11", "PAD 12", "PAD 13", "PAD 14", "PAD 15", "PAD 16"
@@ -65,7 +65,7 @@ static const vibe_param PARAMS[P_COUNT] = {
   PV("reverb", "Room", 0.0f, 1.0f, 0.22f, ""),
   PV("delay", "Echo", 0.0f, 1.0f, 0.14f, ""),
   PV("width", "Width", 0.0f, 1.0f, 0.35f, ""),
-  PE("tempo_sync", "Tempo source", 0.0f, 1.0f, 0.0f, "", 2, SYNC_CHOICES)
+  PE("tempo_sync", "Tempo source", 0.0f, 1.0f, 1.0f, "", 2, SYNC_CHOICES)
 };
 
 static const char *const GROUPS[P_COUNT] = {
@@ -85,11 +85,12 @@ static const char *const HELP[] = {
   "KEYS", "hit the drum kit", "MIDI NOTES", "hit the drum kit (GM map)",
   "PADS", "BEAT: toggle beat · DRUM: hit kit", "F1", "BEAT / DRUM mode",
   "F2", "clear pad / load selected file", "F3", "play selected pad",
+  "MEDIA ZIP", "stored kit / MIDI package from KIT or BEAT",
   "F4", "stop every beat", "F5", "save state", "F6", "next page",
   "K1-K6", "SOUND · KIT · BEAT · FX · MIX · SEQ", "E1-E4", "the four values on screen",
   "A / B", "previous / next pad", "DATA", "choose in a list or a pad",
   "ENTER", "open a file / toggle pad", "RETURN", "up a folder / back to SOUND",
-  "PLAY / STOP", "start / stop every beat", "HOME", "this overview"
+  "PLAY / STOP", "play selected / stop all", "HOME", "this overview"
 };
 
 enum { UI_SOUND, UI_KIT, UI_BEAT, UI_FX, UI_MIX, UI_SEQ, UI_N };
@@ -158,7 +159,8 @@ static void set_param(int i, float v, int from_host)
 }
 
 /* ---- media browser / loader (control flow only) ---------------------------------------------------- */
-enum { R_IDLE, R_MIDI, R_WAV_HEADER, R_WAV_SKIP, R_WAV_DATA };
+enum { R_IDLE, R_MIDI, R_WAV_HEADER, R_WAV_SKIP, R_WAV_DATA,
+       R_ZIP_STAT, R_ZIP_TAIL, R_ZIP_CD, R_ZIP_LOCAL, R_ZIP_MANIFEST };
 enum { LOAD_NONE, LOAD_BEAT, LOAD_KIT };
 static char srcs[1024], cur[VIBE_MEDIA_PATH], lines[24][128], status[96], dropped_path[VIBE_MEDIA_PATH];
 static char load_name[48], rpath[VIBE_MEDIA_PATH];
@@ -178,8 +180,40 @@ static uint8_t wav_carry[16];
 #define LD_UPLOAD_CHUNK 2048
 enum { UP_NONE = 0, UP_KIT = 1, UP_BEAT = 2 };
 static uint8_t up_data[LD_UPLOAD_MAX];
-static int up_len, up_off, up_slot, up_kind, up_active, upload_wait;
+static int up_len, up_off, up_slot, up_kind, up_active, upload_wait, up_quiet;
 static char up_name[48];
+
+/* ZIP packages read straight from host media (stored entries only).  The
+ * Editor can inflate deflated ZIPs; the firmware reads the central directory,
+ * a small manifest and then streams each entry into the existing MIDI / WAV
+ * loaders.  Nothing here allocates and nothing touches the audio flow. */
+#define LD_ZIP_MAX_ENTRIES 32
+#define LD_ZIP_NAME_MAX    48
+#define LD_ZIP_TAIL        16384
+#define LD_ZIP_CD_MAX      16384
+#define LD_ZIP_MANIFEST    4096
+#define LD_ZIP_MAX_BYTES   (32u * 1024u * 1024u)
+
+typedef struct {
+  uint32_t local;                 /* local file header offset */
+  uint32_t data;                  /* entry data offset, once the header is read */
+  uint32_t comp, raw;
+  uint16_t method, name_len;
+} ld_zent;
+
+static ld_zent zent[LD_ZIP_MAX_ENTRIES];
+static int zn;
+static char znames[LD_ZIP_MAX_ENTRIES][LD_ZIP_NAME_MAX];
+static uint8_t ztail[LD_ZIP_TAIL], zcd[LD_ZIP_CD_MAX], zlocal[30];
+static int ztail_len, zcd_size, zcd_got, zlocal_got, zentries;
+static uint64_t zoff, zfile_size, zcd_end;
+static uint32_t zrem;
+static int zactive, zcursor, zentry, ztarget, znext_state, ztype, zseq;
+static int zn_pad, zn_slot;
+static char zpadfile[LD_PADS][LD_ZIP_NAME_MAX];
+static char zslotfile[LD_KITS][LD_ZIP_NAME_MAX];
+
+static int zopen(const char *path, int pad);
 
 static int scpy(char *d, const char *s, int max)
 {
@@ -211,6 +245,11 @@ static int has_ext(const char *p, const char *e)
 
 static void set_status(const char *s) { scpy(status, s, sizeof status); }
 
+/* Pad transport is exclusive: starting one stops every other beat. */
+static void stop_pad(int pad);
+static void stop_all(void);
+static void start_pad(int pad);
+
 static void open_sel(void)
 {
   if (!cur[0]) {
@@ -227,6 +266,9 @@ static void open_sel(void)
     load_kind = LOAD_BEAT; load_slot = selpad(); rstate = R_MIDI; parse_wait = 0;
     file_len = 0; roff = 0; scpy(load_name, name_of(sel), sizeof load_name);
     set_status("reading MIDI beat");
+  } else if (has_ext(rpath, ".zip")) {
+    scpy(load_name, name_of(sel), sizeof load_name);
+    zopen(rpath, selpad());
   } else if (has_ext(rpath, ".wav")) {
     load_kind = LOAD_KIT; load_slot = (int)q1000(P_KIT_SLOT);
     if (load_slot < 0 || load_slot >= LD_KITS) load_slot = 0;
@@ -248,7 +290,7 @@ static void up(void)
   list_want = 1; sel = top = 0;
 }
 
-static int publish_beat(int slot, const ld_beat *src, const char *name)
+static int publish_beat(int slot, const ld_beat *src, const char *name, int autoplay)
 {
   int dst;
   if (slot < 0 || slot >= LD_PADS) return 0;
@@ -259,9 +301,14 @@ static int publish_beat(int slot, const ld_beat *src, const char *name)
   VIBE_RELEASE();
   aset(&active_buf[slot], dst);
   scpy(beat_name[slot], name ? name : "BEAT", sizeof beat_name[slot]);
-  aset(&pad_run[slot], 1);
-  post(Q_START, slot, 0);
-  set_status("beat loaded - pad is playing");
+  if (autoplay) {
+    start_pad(slot);
+    set_status("beat loaded - pad is playing");
+  } else {
+    aset(&pad_run[slot], 0);
+    post(Q_STOP, slot, 0);
+    set_status("beat loaded - press pad to play");
+  }
   return 1;
 }
 
@@ -269,6 +316,262 @@ static int wav_le16(const uint8_t *p) { return p[0] | (p[1] << 8); }
 static uint32_t wav_le32(const uint8_t *p)
 {
   return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
+}
+
+/* ---- ZIP packages: central directory, manifest, stored entries --------------------------------------- */
+static int zfind_text(const char *s, int n, const char *key)
+{
+  int i, k = 0;
+  while (key[k]) k++;
+  for (i = 0; i + k <= n; i++) if (!memcmp(s + i, key, k)) return i;
+  return -1;
+}
+
+static int zjson_value(const char *key, char *out, int max)
+{
+  int n = (int)strlen((const char *)filebuf), at, j = 0;
+  char quoted[64];
+  scpy(quoted, "\"", sizeof quoted); scat(quoted, key, sizeof quoted); scat(quoted, "\"", sizeof quoted);
+  at = zfind_text((const char *)filebuf, n, quoted);
+  if (at < 0) return 0;
+  at += (int)strlen(quoted);
+  while (at < n && (filebuf[at] == ':' || filebuf[at] == ' ' || filebuf[at] == '\n' || filebuf[at] == '\r' || filebuf[at] == '\t')) at++;
+  if (at < n && filebuf[at] == '"') {
+    at++;
+    while (at < n && filebuf[at] != '"' && j < max - 1) out[j++] = (char)filebuf[at++];
+  } else {
+    while (at < n && filebuf[at] != ',' && filebuf[at] != '}' && filebuf[at] != '\n' &&
+           filebuf[at] != ' ' && filebuf[at] != '\t' && j < max - 1) out[j++] = (char)filebuf[at++];
+  }
+  out[j] = 0;
+  return j > 0;
+}
+
+static void zreset(void)
+{
+  zn = 0; ztail_len = 0; zcd_size = 0; zcd_got = 0; zlocal_got = 0; zentries = 0;
+  zoff = 0; zfile_size = 0; zrem = 0;
+  zactive = 0; zcursor = 0; zentry = -1; ztarget = 0; znext_state = R_IDLE; ztype = 0;
+  zn_pad = 0; zn_slot = 0;
+  memset(zpadfile, 0, sizeof zpadfile);
+  memset(zslotfile, 0, sizeof zslotfile);
+  memset(znames, 0, sizeof znames);
+  memset(zent, 0, sizeof zent);
+}
+
+static int zname_set(int idx, const uint8_t *p, int len)
+{
+  int start = 0, n = len, j = 0;
+  while (start < n && (p[start] == '/' || p[start] == '\\')) start++;
+  while (start < n && j < LD_ZIP_NAME_MAX - 1) {
+    char c = (char)p[start++];
+    if (c == '/' || c == '\\') break;
+    znames[idx][j++] = c;
+  }
+  znames[idx][j] = 0;
+  if (!znames[idx][0] || !strcmp(znames[idx], ".DS_Store") || !strncmp(znames[idx], "._", 2)) return 0;
+  return 1;
+}
+
+static int zfind_name(const char *name)
+{
+  int i;
+  for (i = 0; i < zn; i++) if (!strcmp(znames[i], name)) return i;
+  return -1;
+}
+
+static int zhas_ext_i(int i, const char *ext)
+{
+  const char *n = znames[i];
+  int a = 0, b = 0;
+  while (n[a]) a++;
+  while (ext[b]) b++;
+  return a >= b && !strcmp(n + a - b, ext);
+}
+
+static int zinfer_type(void)
+{
+  int midi = 0, wav = 0, i;
+  for (i = 0; i < zn; i++) {
+    if (zhas_ext_i(i, ".mid") || zhas_ext_i(i, ".midi")) midi++;
+    else if (zhas_ext_i(i, ".wav")) wav++;
+  }
+  if (midi && !wav) return 1;
+  if (wav && !midi) return 2;
+  return 3;
+}
+
+static void zparse_manifest(void)
+{
+  char v[64];
+  int i;
+  filebuf[file_len < LD_ZIP_MANIFEST ? file_len : LD_ZIP_MANIFEST] = 0;
+  ztype = 0;
+  if (zjson_value("type", v, sizeof v) || zjson_value("kind", v, sizeof v) || zjson_value("package", v, sizeof v)) {
+    if (strncmp(v, "kit", 3) == 0 || strncmp(v, "drum", 4) == 0 || strncmp(v, "sample", 6) == 0) ztype = 2;
+    else if (strncmp(v, "midi", 4) == 0 || strncmp(v, "beat", 4) == 0 || strncmp(v, "pattern", 7) == 0) ztype = 1;
+  }
+  for (i = 0; i < LD_PADS; i++) {
+    char key[8];
+    scpy(key, "pad", sizeof key); scat(key, vg_itoa(i + 1, v), sizeof key);
+    if (zjson_value(key, zpadfile[i], LD_ZIP_NAME_MAX)) zn_pad++;
+  }
+  for (i = 0; i < LD_KITS; i++) {
+    char key[8];
+    scpy(key, "slot", sizeof key); scat(key, vg_itoa(i + 1, v), sizeof key);
+    if (zjson_value(key, zslotfile[i], LD_ZIP_NAME_MAX)) zn_slot++;
+  }
+  if (!ztype) ztype = zn_pad ? 1 : zn_slot ? 2 : zinfer_type();
+}
+
+static int zbegin_entry(int idx, int state, int target)
+{
+  if (idx < 0 || idx >= zn) return 0;
+  zentry = idx; ztarget = target; znext_state = state;
+  zlocal_got = 0; zoff = zent[idx].local; zrem = 0;
+  rstate = R_ZIP_LOCAL;
+  return 1;
+}
+
+static int zpad_from_name(const char *n)
+{
+  int i = 0, value = 0, found = 0;
+  while (n[i] && i < 48) {
+    if (n[i] >= '0' && n[i] <= '9') {
+      value = value * 10 + (n[i] - '0'); found = 1;
+      if (value > 99) { found = 0; break; }
+    } else if (found) break;
+    i++;
+  }
+  if (!found) return -1;
+  return value >= 1 && value <= 16 ? value - 1 : (value >= 0 && value < 16 ? value : -1);
+}
+
+static int zchoose_next(void)
+{
+  int i;
+  while (zcursor < zn) {
+    i = zcursor++;
+    if (ztype == 1 && !(zhas_ext_i(i, ".mid") || zhas_ext_i(i, ".midi"))) continue;
+    if (ztype == 2 && !zhas_ext_i(i, ".wav")) continue;
+    if (ztype == 3 && !(zhas_ext_i(i, ".mid") || zhas_ext_i(i, ".midi") || zhas_ext_i(i, ".wav"))) continue;
+    if (ztype != 2 && zn_pad) {
+      for (int p = 0; p < LD_PADS; p++) if (!strcmp(zpadfile[p], znames[i])) {
+        scpy(load_name, znames[i], sizeof load_name);
+        return zbegin_entry(i, R_MIDI, p);
+      }
+      continue;                       /* a manifest with pads loads only its mappings */
+    }
+    if (ztype != 1 && zn_slot) {
+      for (int s = 0; s < LD_KITS; s++) if (!strcmp(zslotfile[s], znames[i])) {
+        scpy(load_name, znames[i], sizeof load_name);
+        return zbegin_entry(i, R_WAV_HEADER, s);
+      }
+      continue;                       /* a manifest with slots loads only its mappings */
+    }
+    if (zhas_ext_i(i, ".mid") || zhas_ext_i(i, ".midi")) {
+      int p = zpad_from_name(znames[i]);
+      if (p < 0) p = zseq++ & 15;
+      scpy(load_name, znames[i], sizeof load_name);
+      return zbegin_entry(i, R_MIDI, p);
+    }
+    {
+      int s = zpad_from_name(znames[i]);
+      if (s < 0) s = zseq++ & 15;
+      scpy(load_name, znames[i], sizeof load_name);
+      return zbegin_entry(i, R_WAV_HEADER, s);
+    }
+  }
+  zactive = 0;
+  rstate = R_IDLE;
+  set_status(ztype == 1 ? "MIDI package loaded" : ztype == 2 ? "kit package loaded" : "ZIP package loaded");
+  status_pending = 1;
+  return 0;
+}
+
+static int zparse_cd(void)
+{
+  int at = 0, i, manifest = -1;
+  zn = 0;
+  for (i = 0; i < zentries; i++) {
+    uint32_t name_len, extra_len, comment_len, local;
+    if (at + 46 > zcd_size || wav_le32(zcd + at) != 0x02014b50u) { set_status("bad ZIP directory"); return 0; }
+    name_len = wav_le16(zcd + at + 28); extra_len = wav_le16(zcd + at + 30);
+    comment_len = wav_le16(zcd + at + 32); local = wav_le32(zcd + at + 42);
+    if (at + 46 + (int)name_len > zcd_size || zn >= LD_ZIP_MAX_ENTRIES) { set_status("ZIP has too many entries"); return 0; }
+    if (zname_set(zn, zcd + at + 46, (int)name_len)) {
+      zent[zn].local = local;
+      zent[zn].method = wav_le16(zcd + at + 10);
+      zent[zn].comp = wav_le32(zcd + at + 20);
+      zent[zn].raw = wav_le32(zcd + at + 24);
+      zent[zn].name_len = (uint16_t)name_len;
+      zn++;
+    }
+    at += 46 + (int)name_len + (int)extra_len + (int)comment_len;
+  }
+  if (!zn) { set_status("empty ZIP package"); return 0; }
+  manifest = zfind_name("manifest.json");
+  if (manifest < 0) manifest = zfind_name("package.json");
+  zcursor = 0; zseq = 0;
+  if (manifest >= 0) {
+    file_len = 0;
+    if (!zbegin_entry(manifest, R_ZIP_MANIFEST, 0)) return 0;
+    set_status("reading ZIP manifest");
+  } else {
+    ztype = zinfer_type();
+    zchoose_next();
+  }
+  return 1;
+}
+
+static int zparse_tail(void)
+{
+  int i = ztail_len - 22, count;
+  uint32_t cd_size, cd_off;
+  if (i < 0) { set_status("not a ZIP package"); return 0; }
+  for (; i >= 0; i--) if (wav_le32(ztail + i) == 0x06054b50u && i + 22 <= ztail_len) break;
+  if (i < 0) { set_status("not a ZIP package"); return 0; }
+  count = wav_le16(ztail + i + 10);
+  cd_size = wav_le32(ztail + i + 12);
+  cd_off = wav_le32(ztail + i + 16);
+  if (count == 0xffff || cd_size == 0xffffffffu || cd_off == 0xffffffffu) {
+    set_status("ZIP64 packages are not supported"); return 0;
+  }
+  if (!count || count > LD_ZIP_MAX_ENTRIES || !cd_size || cd_size < 46 ||
+      cd_size > LD_ZIP_CD_MAX || (uint64_t)cd_off + cd_size > zfile_size) {
+    set_status("ZIP directory is too large"); return 0;
+  }
+  zentries = count;
+  zcd_size = (int)cd_size;
+  zcd_got = 0;
+  zcd_end = (uint64_t)cd_off + cd_size;
+  zoff = cd_off;
+  rstate = R_ZIP_CD;
+  return 1;
+}
+
+static int zopen(const char *path, int pad)
+{
+  uint64_t sz = 0;
+  int r = vibe_media_stat(path, &sz, 0);
+  zreset();
+  if (r == VIBE_MEDIA_PENDING) {
+    scpy(rpath, path, sizeof rpath);
+    load_slot = pad; load_kind = LOAD_NONE;
+    stop_all();
+    rstate = R_ZIP_STAT;
+    set_status("checking ZIP package");
+    return 1;
+  }
+  if (r < 0 || sz < 22 || sz > LD_ZIP_MAX_BYTES) { set_status("bad or too large ZIP"); return 0; }
+  stop_all();
+  scpy(rpath, path, sizeof rpath);
+  load_slot = pad; load_kind = LOAD_NONE; zfile_size = sz; zactive = 1;
+  ztail_len = 0;
+  zoff = sz > LD_ZIP_TAIL ? sz - LD_ZIP_TAIL : 0;
+  rstate = R_ZIP_TAIL;
+  set_status("reading ZIP package");
+  return 1;
 }
 
 static int parse_wav_header(const uint8_t *h, int n)
@@ -389,43 +692,150 @@ static void step_media(void)
     }
     if (sel >= nlines) sel = nlines > 0 ? nlines - 1 : 0;
   }
+  if (rstate == R_ZIP_STAT) {
+    uint64_t sz = 0;
+    r = vibe_media_stat(rpath, &sz, 0);
+    if (r == VIBE_MEDIA_PENDING) return;
+    if (r < 0 || sz < 22 || sz > LD_ZIP_MAX_BYTES) {
+      rstate = R_IDLE; zactive = 0; set_status("bad or too large ZIP"); return;
+    }
+    zfile_size = sz; zactive = 1;
+    ztail_len = 0;
+    zoff = sz > LD_ZIP_TAIL ? sz - LD_ZIP_TAIL : 0;
+    rstate = R_ZIP_TAIL;
+    return;
+  }
+  if (rstate == R_ZIP_TAIL) {
+    int want = LD_ZIP_TAIL - ztail_len;
+    uint64_t left = zfile_size - zoff;
+    if (left < (uint64_t)want) want = (int)left;
+    if (want <= 0) { if (!zparse_tail()) { rstate = R_IDLE; zactive = 0; } return; }
+    r = vibe_media_read(rpath, zoff, ztail + ztail_len, want);
+    if (r == VIBE_MEDIA_PENDING) return;
+    if (r <= 0) { if (!zparse_tail()) { rstate = R_IDLE; zactive = 0; } return; }
+    ztail_len += r; zoff += (uint64_t)r;
+    if (ztail_len >= LD_ZIP_TAIL || zoff >= zfile_size) {
+      if (!zparse_tail()) { rstate = R_IDLE; zactive = 0; }
+    }
+    return;
+  }
+  if (rstate == R_ZIP_CD) {
+    int want = zcd_size - zcd_got;
+    if (want > 8192) want = 8192;
+    if (want <= 0 || zoff >= zcd_end) {
+      if (!zparse_cd()) { rstate = R_IDLE; zactive = 0; }
+      return;
+    }
+    r = vibe_media_read(rpath, zoff, zcd + zcd_got, want);
+    if (r == VIBE_MEDIA_PENDING) return;
+    if (r <= 0) { if (!zparse_cd()) { rstate = R_IDLE; zactive = 0; } return; }
+    zcd_got += r; zoff += (uint64_t)r;
+    if (zcd_got >= zcd_size || zoff >= zcd_end) {
+      if (!zparse_cd()) { rstate = R_IDLE; zactive = 0; }
+    }
+    return;
+  }
+  if (rstate == R_ZIP_LOCAL) {
+    r = vibe_media_read(rpath, zoff, zlocal + zlocal_got, 30 - zlocal_got);
+    if (r == VIBE_MEDIA_PENDING) return;
+    if (r <= 0) { rstate = R_IDLE; zactive = 0; set_status("bad ZIP entry"); return; }
+    if (zlocal_got + r >= 4 && wav_le32(zlocal) != 0x04034b50u) {
+      rstate = R_IDLE; zactive = 0; set_status("bad ZIP entry"); return;
+    }
+    zlocal_got += r; zoff += (uint64_t)r;
+    if (zlocal_got >= 30) {
+      int name_len = wav_le16(zlocal + 26), extra_len = wav_le16(zlocal + 28);
+      if (zent[zentry].method != 0 || zent[zentry].comp != zent[zentry].raw) {
+        rstate = R_IDLE; zactive = 0; set_status("deflated ZIP needs the Editor"); return;
+      }
+      zent[zentry].data = (uint32_t)(zoff + name_len + extra_len);
+      zoff = zent[zentry].data;
+      zrem = zent[zentry].comp;
+      load_slot = ztarget;
+      file_len = 0; whead_len = 0;
+      rstate = znext_state;
+    }
+    return;
+  }
+  if (rstate == R_ZIP_MANIFEST) {
+    int want = LD_ZIP_MANIFEST - file_len;
+    if (want > (int)zrem) want = (int)zrem;
+    if (want <= 0) { zparse_manifest(); zchoose_next(); return; }
+    r = vibe_media_read(rpath, zoff, filebuf + file_len, want);
+    if (r == VIBE_MEDIA_PENDING) return;
+    if (r <= 0) { zparse_manifest(); zchoose_next(); return; }
+    file_len += r; zoff += (uint64_t)r; zrem -= (uint32_t)r;
+    if (zrem == 0 || file_len >= LD_ZIP_MANIFEST) { zparse_manifest(); zchoose_next(); }
+    return;
+  }
   if (parse_wait) {
     ld_beat tmp;
     int slot = load_slot, n;
     if (rstate != R_IDLE) return;
-    if (slot < 0 || slot >= LD_PADS) { parse_wait = 0; set_status("bad pad"); return; }
+    if (slot < 0 || slot >= LD_PADS) {
+      parse_wait = 0; set_status("bad pad"); if (zactive) zchoose_next(); return;
+    }
     n = ld_midi_parse(filebuf, file_len, &tmp);
-    if (n < 1) { parse_wait = 0; set_status("not a playable .mid"); return; }
-    if (!publish_beat(slot, &tmp, load_name)) return;
+    if (n < 1) {
+      parse_wait = 0; set_status("not a playable .mid"); if (zactive) zchoose_next(); return;
+    }
+    if (!publish_beat(slot, &tmp, load_name, !zactive)) return;
     parse_wait = 0;
+    if (zactive) zchoose_next();
     return;
   }
   if (rstate == R_MIDI) {
     for (k = 0; k < 8 && rstate == R_MIDI; k++) {
       int want = LD_MIDI_MAX - file_len;
-      if (want <= 0) { rstate = R_IDLE; set_status("MIDI file too big"); break; }
+      if (want <= 0) { rstate = R_IDLE; set_status("MIDI file too big"); if (zactive) zchoose_next(); break; }
       if (want > (int)sizeof b) want = sizeof b;
-      r = vibe_media_read(rpath, roff, b, want);
+      if (zactive) {
+        if (!zrem) { rstate = R_IDLE; parse_wait = 1; break; }
+        if (want > (int)zrem) want = (int)zrem;
+      }
+      r = vibe_media_read(rpath, zactive ? zoff : roff, b, want);
       if (r == VIBE_MEDIA_PENDING) break;
-      if (r < 0) { rstate = R_IDLE; set_status("MIDI file gone"); break; }
+      if (r < 0) { rstate = R_IDLE; set_status("MIDI file gone"); if (zactive) zchoose_next(); break; }
       if (r == 0) { rstate = R_IDLE; parse_wait = 1; break; }
       if (file_len + r <= LD_MIDI_MAX) { memcpy(filebuf + file_len, b, r); file_len += r; }
-      roff += (uint64_t)r;
+      if (zactive) { zoff += (uint64_t)r; zrem -= (uint32_t)r; }
+      else roff += (uint64_t)r;
+      if (zactive && !zrem) { rstate = R_IDLE; parse_wait = 1; break; }
     }
     return;
   }
   if (rstate == R_WAV_HEADER) {
-    r = vibe_media_read(rpath, roff, whead + whead_len, sizeof whead - whead_len);
+    int want = sizeof whead - whead_len;
+    if (zactive && want > (int)zrem) want = (int)zrem;
+    if (want <= 0) { rstate = R_IDLE; ld_kit_sample_abort(load_slot); if (zactive) zchoose_next(); return; }
+    r = vibe_media_read(rpath, zactive ? zoff : roff, whead + whead_len, want);
     if (r == VIBE_MEDIA_PENDING) return;
-    if (r < 0) { rstate = R_IDLE; set_status("WAV file gone"); return; }
-    whead_len += r; roff += (uint64_t)r;
-    if (r == 0 || whead_len >= 44 || whead_len >= (int)sizeof whead) {
+    if (r < 0) {
+      rstate = R_IDLE; ld_kit_sample_abort(load_slot); set_status("WAV file gone");
+      if (zactive) zchoose_next(); return;
+    }
+    whead_len += r;
+    if (zactive) { zoff += (uint64_t)r; zrem -= (uint32_t)r; }
+    else roff += (uint64_t)r;
+    if (r == 0 || whead_len >= 44 || whead_len >= (int)sizeof whead || (zactive && !zrem)) {
       if (parse_wav_header(whead, whead_len) < 0) {
         rstate = R_IDLE; ld_kit_sample_abort(load_slot); set_status("unsupported WAV");
-        return;
+        if (zactive) zchoose_next(); return;
       }
-      if (wav_skip > roff) wav_skip -= roff; else wav_skip = 0;
-      roff = 0; wav_frames = 0; wav_carry_n = 0;
+      if (zactive) {
+        uint32_t total = zrem + (uint32_t)whead_len;
+        if (wav_skip > total) {
+          rstate = R_IDLE; ld_kit_sample_abort(load_slot); set_status("bad WAV chunk");
+          if (zactive) zchoose_next(); return;
+        }
+        zrem = total - (uint32_t)wav_skip;
+        zoff = zent[zentry].data + wav_skip;
+        wav_skip = 0;
+      } else {
+        if (wav_skip > roff) wav_skip -= roff; else wav_skip = 0;
+        roff = 0;
+      }
+      wav_frames = 0; wav_carry_n = 0;
       rstate = wav_skip ? R_WAV_SKIP : R_WAV_DATA;
       if (!ld_kit_sample_can_write(load_slot) && rstate == R_WAV_DATA) return;
     }
@@ -445,20 +855,30 @@ static void step_media(void)
       int frame = (wav_bits / 8) * wav_ch;
       int max_frames = LD_SAMPLE_MAX / (wav_ch > 0 ? wav_ch : 1);
       int want = (max_frames - wav_frames) * frame;
-      if (frame < 1) { rstate = R_IDLE; break; }
+      if (frame < 1) { rstate = R_IDLE; if (zactive) zchoose_next(); break; }
       if (want > (int)sizeof b) want = (sizeof b / frame) * frame;
-      if (want <= 0) { rstate = R_IDLE; break; }
-      r = vibe_media_read(rpath, roff, b, want);
+      if (zactive && want > (int)zrem) want = (int)zrem;
+      if (want <= 0) { rstate = R_IDLE; if (zactive) zchoose_next(); break; }
+      r = vibe_media_read(rpath, zactive ? zoff : roff, b, want);
       if (r == VIBE_MEDIA_PENDING) break;
-      if (r < 0) { rstate = R_IDLE; set_status("WAV file gone"); break; }
+      if (r < 0) { rstate = R_IDLE; set_status("WAV file gone"); if (zactive) zchoose_next(); break; }
       if (r == 0) {
         rstate = R_IDLE;
         ld_kit_sample_commit(load_slot, wav_frames, wav_rate, wav_ch);
-        set_status("drum sample loaded");
+        set_status(zactive ? "kit ZIP entry loaded" : "drum sample loaded");
+        if (zactive) zchoose_next();
         break;
       }
       wav_bytes_to_floats(load_slot, b, r);
-      roff += (uint64_t)r;
+      if (zactive) { zoff += (uint64_t)r; zrem -= (uint32_t)r; }
+      else roff += (uint64_t)r;
+      if (zactive && !zrem) {
+        rstate = R_IDLE;
+        ld_kit_sample_commit(load_slot, wav_frames, wav_rate, wav_ch);
+        set_status("kit ZIP entry loaded");
+        zchoose_next();
+        break;
+      }
     }
     return;
   }
@@ -478,6 +898,10 @@ static void step_media(void)
         scpy(rpath, p, sizeof rpath); scpy(load_name, p, sizeof load_name);
         ld_kit_sample_begin(load_slot);
         set_status("dropped WAV - reading");
+      } else if (has_ext(p, ".zip")) {
+        scpy(load_name, p, sizeof load_name);
+        zopen(p, slot);
+        set_status("dropped ZIP - reading");
       }
     }
   }
@@ -506,7 +930,7 @@ static void upload_finish(void)
     if (aget(&seen_buf[up_slot]) != aget(&active_buf[up_slot])) { upload_wait = 1; return; }
     n = ld_midi_parse(up_data, up_len, &tmp);
     if (n < 1) { set_status("not a playable .mid"); status_pending = 1; up_active = 0; return; }
-    if (!publish_beat(up_slot, &tmp, up_name)) { upload_wait = 1; return; }
+    if (!publish_beat(up_slot, &tmp, up_name, !up_quiet)) { upload_wait = 1; return; }
     status_pending = 1;
   }
   up_active = 0;
@@ -562,16 +986,15 @@ static void pad_action(int pad)
     post(Q_NOTE, ld_kit_pad_note(pad), 112);
     pad_flash[pad] = 10;
   } else {
-    int run = !aget(&pad_run[pad]);
-    aset(&pad_run[pad], run);
-    post(run ? Q_START : Q_STOP, pad, 0);
-    if (run) pad_flash[pad] = 10;
+    if (aget(&pad_run[pad])) stop_pad(pad);
+    else start_pad(pad);                 /* starting a pad stops the other 15 */
   }
 }
 
 static void start_pad(int pad)
 {
   if (pad < 0 || pad >= LD_PADS) return;
+  stop_all();
   aset(&pad_run[pad], 1); post(Q_START, pad, 0); pad_flash[pad] = 10;
 }
 static void stop_pad(int pad)
@@ -622,10 +1045,14 @@ static void handle_editor(int n)
   switch (b[0]) {
     /* ZIP/WAV upload from the custom Editor page: header, chunks, commit. */
     case 0x10: {
-      int i, nl;
+      int i, nl, flags = 0, name_at = 8;
       if (n < 8) { up_active = 0; set_status("bad upload header"); return; }
       up_len = (int)wav_le32(b + 1); up_slot = b[5]; up_kind = b[6]; nl = b[7];
-      if (up_len < 1 || up_len > LD_UPLOAD_MAX || nl < 1 || n < 8 + nl ||
+      /* New Editor: [0x10][len:4][slot][kind][nameLen][flags][name].
+         Older Editors omit the flags byte: [0x10][len:4][slot][kind][nameLen][name]. */
+      if (n < 8 + nl) { up_active = 0; set_status("bad upload header"); return; }
+      if (n > 8 + nl) { flags = b[8] & 1; name_at = 9; }
+      if (up_len < 1 || up_len > LD_UPLOAD_MAX || nl < 1 || n < name_at + nl ||
           (up_kind == UP_KIT && up_slot >= LD_KITS) ||
           (up_kind == UP_BEAT && up_slot >= LD_PADS) ||
           (up_kind != UP_KIT && up_kind != UP_BEAT)) {
@@ -633,13 +1060,15 @@ static void handle_editor(int n)
       }
       if (nl > (int)sizeof up_name - 1) nl = (int)sizeof up_name - 1;
       for (i = 0; i < nl; i++) {
-        char c = (char)b[8 + i];
+        char c = (char)b[name_at + i];
         if (!((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
               (c >= '0' && c <= '9') || c == '.' || c == '_' || c == '-')) c = '_';
         up_name[i] = c;
       }
       up_name[nl] = 0;
+      up_quiet = flags & 1;
       up_off = 0; up_active = 1; upload_wait = 0;
+      if (up_quiet) stop_all();
       if (up_kind == UP_KIT) ld_kit_sample_begin(up_slot);
       set_status("upload ready");
       break;
@@ -816,7 +1245,7 @@ void vibe_on_event(const vibe_event *e)
       }
       if (e->id == VB_PLAY) {
         if (drum_mode()) post(Q_NOTE, ld_kit_pad_note(selpad()), 120);
-        else for (int i = 0; i < LD_PADS; i++) if (aget(&pad_run[i])) start_pad(i);
+        else start_pad(selpad());
         return;
       }
       if (e->id == VB_STOP) { stop_all(); return; }
@@ -832,14 +1261,15 @@ void vibe_on_event(const vibe_event *e)
 /* ---- audio ------------------------------------------------------------------------------------------ */
 static int audio_run[LD_PADS];
 static float beat_pos[LD_PADS];
+static int beat_zero[LD_PADS];   /* fire the notes on tick 0 once when a pad starts */
 
 void vibe_on_audio(const float *in, float *l, float *r, int frames)
 {
   ld_kit_ctrl kc;
   ld_fx_ctrl fc;
-  float vol, bpm = q1000(P_TEMPO);
+  float vol, fallback_bpm;
   const vibe_transport_info *tr;
-  int i, j, head;
+  int follow_daw, i, j, head;
   (void)in;
   fc.drive = q1000(P_DRIVE); fc.comp = q1000(P_COMP);
   fc.low = 0.35f; fc.high = q1000(P_BRIGHT); fc.space = q1000(P_REVERB);
@@ -847,22 +1277,23 @@ void vibe_on_audio(const float *in, float *l, float *r, int frames)
   kc.gain = q1000(P_KIT_GAIN); kc.tone = q1000(P_BRIGHT);
   kc.decay = 0.5f; kc.humanize = q1000(P_HUMANIZE);
   vol = 0.55f + 0.55f * q1000(P_VOLUME);
+  fallback_bpm = q1000(P_TEMPO);
   tr = vibe_transport();
-  if (tr && tr->has && tr->playing && tr->bpm > 20.0f && q1000(P_TEMPO_SYNC) >= 0.5f) bpm = tr->bpm;
+  follow_daw = q1000(P_TEMPO_SYNC) >= 0.5f && tr && tr->has && tr->bpm > 20.0f;
 
   VIBE_ACQUIRE();
   head = qw;
   for (; qr != head; qr = (qr + 1) % LD_QUEUE) {
     int t = q_type[qr], note = q_note[qr], vel = q_vel[qr];
     if (t == Q_NOTE) ld_kit_trigger(note, vel, ((note % 5) - 2) * 0.22f);
-    else if (t == Q_START) { audio_run[note & 15] = 1; beat_pos[note & 15] = 0.0f; }
-    else if (t == Q_STOP) { audio_run[note & 15] = 0; beat_pos[note & 15] = 0.0f; }
-    else if (t == Q_ALLSTOP) for (j = 0; j < LD_PADS; j++) { audio_run[j] = 0; beat_pos[j] = 0.0f; }
+    else if (t == Q_START) { audio_run[note & 15] = 1; beat_pos[note & 15] = 0.0f; beat_zero[note & 15] = 1; }
+    else if (t == Q_STOP) { audio_run[note & 15] = 0; beat_pos[note & 15] = 0.0f; beat_zero[note & 15] = 0; }
+    else if (t == Q_ALLSTOP) for (j = 0; j < LD_PADS; j++) { audio_run[j] = 0; beat_pos[j] = 0.0f; beat_zero[j] = 0; }
   }
 
   for (i = 0; i < LD_PADS; i++) {
-    int bi, count, tpq, step, notei;
-    float start, adv, swing, human;
+    int bi, count, tpq, step, notei, first, wrapped;
+    float start, adv, swing, human, pad_bpm;
     ld_beat *b;
     bi = __atomic_load_n(&active_buf[i], __ATOMIC_ACQUIRE);
     if (bi < 0 || bi >= LD_BEAT_BUFS) bi = 0;
@@ -870,20 +1301,25 @@ void vibe_on_audio(const float *in, float *l, float *r, int frames)
        stopped pad's buffer and needs the handshake to complete. */
     __atomic_store_n(&seen_buf[i], bi, __ATOMIC_RELEASE);
     if (!audio_run[i]) { aset(&pad_pos[i], 0); continue; }
+    first = beat_zero[i]; beat_zero[i] = 0;
     b = &beats[bi][i];
     count = b->count;
     tpq = b->tpq > 0 ? b->tpq : 96;
     step = tpq / 4; if (step < 1) step = 1;
     if (count < 1) { audio_run[i] = 0; continue; }
     swing = q1000(P_SWING); human = q1000(P_HUMANIZE);
-    adv = (bpm / 60.0f) * (float)tpq / sr * (float)frames;
+    pad_bpm = follow_daw ? tr->bpm : (b->bpm > 20.0f ? b->bpm : fallback_bpm);
+    pad_bpm = vd_clamp(pad_bpm, 20.0f, 400.0f);
+    adv = (pad_bpm / 60.0f) * (float)tpq / sr * (float)frames;
     start = beat_pos[i];
     beat_pos[i] = start + adv;
+    wrapped = b->total > 0 && beat_pos[i] >= (float)b->total;
     for (notei = 0; notei < count && notei < LD_BEAT_NOTES; notei++) {
       ld_note *n = &b->n[notei];
       int tick = n->tick, vel = n->vel, h;
       if (swing > 0.0f && (tick / step) & 1) tick += (int)(swing * (float)tpq * 0.125f);
-      if (tick > start && tick <= beat_pos[i]) {
+      if ((tick > start && tick <= beat_pos[i]) ||
+          (tick == 0 && (first || (!first && wrapped)))) {
         h = ((i * 71 + n->note * 37 + n->tick * 13) % 17) - 8;
         vel = (int)(vel * (1.0f + human * 0.055f * (float)h));
         if (vel < 1) vel = 1; if (vel > 127) vel = 127;
@@ -1003,7 +1439,17 @@ static void draw_browser(void)
   for (i = top; i < nlines && i < top + 6; i++) {
     int y = 132 + (i - top) * 22;
     if (i == sel) vg_round(8, y - 2, 464, 21, 4, C_PANEL2);
-    vg_text(is_dir(i) ? ">>" : ui_page == UI_KIT ? "W" : "M", 14, y, VG_SMALL, C_ACC, VG_LEFT);
+    {
+      const char *mark = "Z";
+      const char *nm = name_of(i);
+      int nl = 0;
+      while (nm[nl]) nl++;
+      if (is_dir(i)) mark = ">>";
+      else if (nl >= 4 && (!strcmp(nm + nl - 4, ".wav"))) mark = "W";
+      else if (nl >= 4 && (!strcmp(nm + nl - 4, ".mid"))) mark = "M";
+      else if (nl >= 5 && (!strcmp(nm + nl - 5, ".midi"))) mark = "M";
+      vg_text(mark, 14, y, VG_SMALL, C_ACC, VG_LEFT);
+    }
     vg_text(name_of(i), 42, y, VG_SMALL, i == sel ? C_CREAM : C_MUTED, VG_LEFT);
   }
   if (!nlines) vg_text(cur[0] ? "empty folder" : "choose a source with ENTER", 20, 160, VG_MED, C_MUTED, VG_LEFT);
@@ -1170,9 +1616,10 @@ void vibe_on_init(float sample_rate)
   vibe_editor_tab_color("E", C_AVO);
   for (i = 0; i < P_COUNT; i++) vibe_editor_control(i, PARAMS[i].steps > 1 ? VIBE_CTL_MENU : VIBE_CTL_KNOB);
   vibe_param_help(P_PAD_MODE, "BEAT: a pad toggles its loaded MIDI file. DRUM: pads, keys and MIDI hit the kit.");
-  vibe_param_help(P_SELECT_PAD, "The pad shown in the grid; A / B or DATA walk through all 16.");
-  vibe_param_help(P_KIT_SLOT, "Drop a .wav or a kit .zip onto a GM drum slot from the KIT page, host window or Editor.");
-  vibe_param_help(P_TEMPO, "Tempo for beats with no own tempo; use HOST to follow the DAW clock.");
+  vibe_param_help(P_SELECT_PAD, "The pad shown in the grid; A / B or DATA walk through all 16. A MIDI package maps pad1…pad16.");
+  vibe_param_help(P_KIT_SLOT, "Drop a .wav or a kit package ZIP onto a GM slot from KIT, host window or Editor; stored ZIPs also load from media.");
+  vibe_param_help(P_TEMPO, "Tempo for factory beats and MIDI files without a tempo meta event.");
+  vibe_param_help(P_TEMPO_SYNC, "DAW uses the host tempo when one is available; FILE uses each MIDI file's own tempo.");
   vibe_param_help(P_HUMANIZE, "Small, deterministic velocity variations, DrumGizmo-style.");
   vibe_param_help(P_REVERB, "Room reverb after the ping-pong echo.");
 

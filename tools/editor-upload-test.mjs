@@ -48,11 +48,12 @@ function readOut(e) {
   return text;
 }
 
-function upload(e, file, slot, kind) {
+function upload(e, file, slot, kind, quiet) {
   const data = fs.readFileSync(file);
   const name = Buffer.from(file.replace(/^.*[\\/]/, '').replace(/[^A-Za-z0-9._-]/g, '_').slice(0, 40));
-  editor(e, Buffer.concat([Buffer.from([0x10]), le32(data.length),
-    Buffer.from([slot & 255, kind & 255, name.length & 255]), name]));
+  const head = [slot & 255, kind & 255, name.length & 255];
+  if (quiet !== undefined) head.push(quiet ? 1 : 0);   // new Editor: optional quiet flag before the name
+  editor(e, Buffer.concat([Buffer.from([0x10]), le32(data.length), Buffer.from(head), name]));
   for (let off = 0; off < data.length; off += 2048) {
     editor(e, Buffer.concat([Buffer.from([0x11]), le32(off), data.subarray(off, off + 2048)]));
   }
@@ -98,7 +99,11 @@ const midi = instantiate();
 const midiUpload = upload(midi.e, `${fixtureDir}/test-beat.mid`, 1, 2);
 const midiAudio = render(midi.e, 36);
 
-const out = { wav: { ...wavUpload, ...wavAudio }, midi: { ...midiUpload, ...midiAudio }, logs: wav.logs };
+const quiet = instantiate();
+const quietUpload = upload(quiet.e, `${fixtureDir}/test-beat.mid`, 2, 2, true);
+
+const out = { wav: { ...wavUpload, ...wavAudio }, midi: { ...midiUpload, ...midiAudio }, quiet: quietUpload, logs: wav.logs };
 console.log(JSON.stringify(out));
 if (!/kit WAV loaded/.test(out.wav.status) || out.wav.peak < 0.05 || out.wav.nan) process.exitCode = 1;
 if (!/beat loaded/.test(out.midi.status) || out.midi.nan) process.exitCode = 1;
+if (!/press pad to play/.test(out.quiet.status)) process.exitCode = 1;

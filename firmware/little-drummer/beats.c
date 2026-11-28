@@ -56,6 +56,7 @@ int ld_midi_parse(const uint8_t *buf, int len, ld_beat *out)
   pos = 14;
   for (tr = 0; tr < ntrk && pos + 8 <= len; tr++) {
     uint16_t on_tick[128], on_vel[128];
+    uint8_t on_flag[128];
     int clen, end, p, tick = 0, status = 0, type;
     if (buf[pos] != 'M' || buf[pos + 1] != 'T' || buf[pos + 2] != 'r' || buf[pos + 3] != 'k') break;
     clen = (int)rd32(buf + pos + 4);
@@ -64,6 +65,7 @@ int ld_midi_parse(const uint8_t *buf, int len, ld_beat *out)
     p = pos + 8;
     memset(on_tick, 0, sizeof on_tick);
     memset(on_vel, 0, sizeof on_vel);
+    memset(on_flag, 0, sizeof on_flag);
     while (p < end) {
       uint8_t c;
       int delta, at = p, mlen;
@@ -96,19 +98,20 @@ int ld_midi_parse(const uint8_t *buf, int len, ld_beat *out)
         int note, vel;
         if (p + 2 > end) break;
         note = buf[p]; vel = buf[p + 1]; p += 2;
-        if (note < 128 && vel > 0) { on_tick[note] = (uint16_t)tick; on_vel[note] = (uint8_t)vel; }
-        else if (note < 128 && on_tick[note]) {
+        if (note < 128 && vel > 0) {
+          on_tick[note] = (uint16_t)tick; on_vel[note] = (uint8_t)vel; on_flag[note] = 1;
+        } else if (note < 128 && on_flag[note]) {
           int lt = tick - on_tick[note];
           add(out, on_tick[note], note, on_vel[note], lt);
-          on_tick[note] = 0;
+          on_flag[note] = 0;
         }
       } else if ((status & 0xf0) == 0x80) {
         int note;
         if (p + 2 > end) break;
         note = buf[p]; p += 2;
-        if (note < 128 && on_tick[note]) {
+        if (note < 128 && on_flag[note]) {
           add(out, on_tick[note], note, on_vel[note], tick - on_tick[note]);
-          on_tick[note] = 0;
+          on_flag[note] = 0;
         }
       } else if ((status & 0xf0) == 0xc0 || (status & 0xf0) == 0xd0) {
         if (p >= end) break;
@@ -118,9 +121,9 @@ int ld_midi_parse(const uint8_t *buf, int len, ld_beat *out)
         p += 2;
       }
     }
-    for (type = 0; type < 128; type++) if (on_tick[type]) {
+    for (type = 0; type < 128; type++) if (on_flag[type]) {
       add(out, on_tick[type], type, on_vel[type], out->tpq / 4);
-      on_tick[type] = 0;
+      on_flag[type] = 0;
     }
     pos = end;
   }

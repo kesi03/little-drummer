@@ -2,6 +2,10 @@
 
 A 16-pad drum machine for VIBE FM (SDK 29). No setup is needed: a reduced DrumGizmo ShittyKit kit, a synth fallback and four factory beats play immediately. The custom Editor can also unpack a kit `.zip` straight into the 16 slots.
 
+**1.3.1:** only one beat pad plays at a time; loading a ZIP stops playback and leaves every pad stopped so you choose what to play. MIDI notes on tick 0 now fire when a beat starts and at each loop. Tempo follows the DAW when one is available, otherwise each MIDI file's own tempo is used (factory beats and files with no tempo use the TEMPO knob).
+
+**1.3.0:** adds package manifests so the firmware can tell a MIDI package (files mapped to pads) from a drum-kit package (WAVs mapped to GM slots). Stored ZIPs load straight from the host Media folder, from a window drop, or from the Editor; 176 ready-made genre-variation MIDI packages are generated in the midi-2-reason-drummer project.
+
 **1.2.1:** fixes a mixer bug that wrote only one output frame per active voice instead of a frame for every sample. It made the factory kit sound like a 375 Hz buzz with a rising envelope. Voices now render per sample, decay per sample, and hat choke groups work again. Loaded stereo WAVs also play at their correct rate instead of twice as fast.
 
 ## Two pad modes
@@ -15,7 +19,7 @@ The kit has 16 General MIDI drum slots (kick, snare, rim, clap, hats, toms, cras
 
 | Control | Action |
 | --- | --- |
-| Pads 1–16 | BEAT: toggle that pad's beat. DRUM: hit the kit. |
+| Pads 1–16 | BEAT: toggle that pad's beat (starting one stops the others). DRUM: hit the kit. |
 | Keys / MIDI notes | Hit the kit (GM drum map). |
 | F1 | BEAT / DRUM mode |
 | F2 | Open the selected file (kit/beat page) or restore the selected pad's factory beat |
@@ -27,18 +31,55 @@ The kit has 16 General MIDI drum slots (kick, snare, rim, clap, hats, toms, cras
 | A / B, DATA | Select the previous / next pad or list entry |
 | ENTER | Open a file, or toggle the selected pad |
 | HOME | Show what every control does |
-| PLAY / STOP | Start all beats / stop all |
+| PLAY / STOP | Play the selected beat / stop all |
+
+Only one beat plays at once: pressing a stopped pad stops the current beat first, and pressing the running pad stops it. ZIP loads never auto-play — after a package loads, press a pad or PLAY to hear it.
+
+**Tempo:** with **Tempo source = DAW** (the default), the host's BPM takes over whenever a DAW or MIDI clock supplies one. With **FILE**, each loaded MIDI file plays at the tempo in its own tempo meta event; factory beats and files without one use the **TEMPO** knob.
 
 The display's tab row and pad grid are tappable; the optional Editor page adds pad buttons, a MIDI key strip, parameter cards and the kit upload zone. Everything stays playable without the Editor page.
 
-## Upload a kit ZIP in the Editor
+## Packages: kit ZIPs and MIDI ZIPs
 
-Use the **DROP A KIT .zip HERE** zone (or **KIT · load .wav / .zip**) in the custom Editor page. It accepts stored and deflated ZIPs, plus loose `.wav`, `.mid` and `.midi` files:
+A package is a ZIP with a `manifest.json` at its root. `"type": "midi"` means its files land on pads; `"type": "kit"` means they land in GM kit slots. Without a manifest, a ZIP containing only `.mid` files is treated as a MIDI package and one containing only `.wav` files as a kit package. A mixed ZIP keeps the old behaviour.
+
+```json
+{
+  "type": "midi",
+  "name": "60s-beat A",
+  "genre": "60s-beat",
+  "letter": "A",
+  "pads": { "pad1": "60s-beat-A.mid" }
+}
+```
+
+Keys can be `pad1`…`pad16` (or `1`…`16`, or `A`…`P`). Kit packages use `slot1`…`slot16` in the same way. A manifest with a map loads only the files it names. The browser in the firmware shows `.zip` entries with a `Z` marker; open one from the KIT or BEAT page and the package loads. Loading a ZIP stops all beats and leaves the pads stopped — press a pad or PLAY to hear a beat. Stored ZIPs are read directly from host media (the VIBE's card / USB stick, the emulator's Media folder or the plugin's media folder), including ZIPs dropped onto the host window. Deflated ZIPs need the Editor page, which inflates them before streaming the files to the firmware.
+
+The custom Editor page's **DROP A PACKAGE HERE** zone (or **KIT · load kit ZIP** / **BEAT · load MIDI ZIP**) accepts stored and deflated ZIPs, plus loose `.wav`, `.mid` and `.midi` files:
 
 - `.wav` entries are mapped by filename to GM slots — kick, snare, rim, clap, closed/pedal/open hats, three toms, crash, ride, cowbell, shaker and percussion. One representative hit per instrument is used; unrecognised names fill the first free slots. Multichannel WAVs (such as DrumGizmo's eight mic channels) are decoded, downmixed to mono, peak-normalised, tail-faded and capped at two seconds before upload.
-- `.mid` entries are loaded onto pads in filename order (`p1.mid` → pad 1, `beat-04.mid` → pad 4, otherwise the next free pad).
+- `.mid` entries are loaded onto pads in filename order (`p1.mid` → pad 1, `beat-04.mid` → pad 4, otherwise the next free pad) unless the manifest maps them.
 - The page streams the files to the firmware in 2 KB chunks (SDK 16); no host media folder or conversion step is needed. A loose `.wav` loads the current **KIT SLOT**.
-- Limits: 512 MB per archive, 24 MB per ZIP entry, about 760 KB per uploaded sample. The full multi-gigabyte DrumGizmo archives are not practical here; extract or repack a small subset first. The embedded ShittyKit kit keeps playing until a slot is replaced.
+- Limits: 512 MB per archive, 24 MB per ZIP entry, about 760 KB per uploaded sample, 32 MB for a media-folder ZIP with up to 32 stored entries. The full multi-gigabyte DrumGizmo archives are not practical here; extract or repack a small subset first. The embedded ShittyKit kit keeps playing until a slot is replaced.
+
+### The 176 genre variation packages
+
+`tools/make_midi_packages.py` in the **midi-2-reason-drummer** project turns the 22 genres × 8 variations into stored MIDI ZIPs. Each `<genre>-<letter>.zip` contains one variation and a manifest that maps it to pad 1; adding `--genre-packs` also writes one `<genre>.zip` per genre with variations A–H mapped to pads 1–8.
+
+```powershell
+python tools/make_midi_packages.py --genre-packs
+```
+
+Point the emulator's Media folder (or the plugin's media folder) at
+`midi-2-reason-drummer/midi/genres/variations/packages`, open the BEAT page and load a package. To fill all 16 pads, edit a genre manifest and add `pad9`…`pad16` entries for another genre's variations.
+
+### The 16-pad example packages
+
+`tools/make_example_packages.py` rebuilds `examples/packages` from the 38 genre folders in `C:\Users\keste\Documents\midi` (each holding `A.mid` … `P.mid`). Every `<genre>.zip` is stored, timestamped 1980-01-01, and maps its 16 MIDI files to pads 1–16. Use `--source` to point at another folder and `--clean` to replace old ZIPs first:
+
+```powershell
+python tools/make_example_packages.py --clean
+```
 
 ## Build, test, install
 
@@ -50,10 +91,12 @@ node tools/vibe-check.mjs build/little-drummer.wasm --manifest firmware/little-d
 node tools/wasmtest.mjs build/little-drummer.wasm firmware/little-drummer/wasmtest.json sdk/build/little-drummer-test
 node tools/wasmtest.mjs build/little-drummer.wasm firmware/little-drummer/wasmtest-media.json sdk/build/little-drummer-test-media
 node tools/wasmtest.mjs build/little-drummer.wasm firmware/little-drummer/wasmtest-builtin-kit.json sdk/build/ld-builtin-kit
+node tools/wasmtest.mjs build/little-drummer.wasm firmware/little-drummer/wasmtest-zip-packages.json sdk/build/ld-zip-packages
+node tools/wasmtest.mjs build/little-drummer.wasm firmware/little-drummer/wasmtest-tempo-daw.json sdk/build/ld-tempo-daw
 node tools/editor-upload-test.mjs build/little-drummer.wasm
 ```
 
-`wasmtest-builtin-kit.json` checks the embedded kit with no media at all: it switches to DRUM mode and strikes all 16 slots. The final 1.2.1 runs report: no-media peak `0.551`, RMS `0.0734`, hash `5cae6103`, `nan 0`, `draw_max_ms 1.07`; base `wasmtest.json` peak `0.586`, RMS `0.0784`, hash `d358a679`, `nan 0`, `draw_max_ms 0.93`; media `wasmtest-media.json` peak `0.825`, RMS `0.082`, hash `386bc4f7`, `nan 0`, 13 reads / 216 KB, `draw_max_ms 0.95`. `editor-upload-test.mjs` exercises the Editor's SDK 16 chunk protocol with a WAV kit hit and a MIDI beat: WAV `kit WAV loaded`, peak `0.554`, RMS `0.0807`; MIDI `beat loaded - pad is playing`, peak `0.586`, RMS `0.1129`; `nan 0` for both. `make_test_media.py` creates the tiny `.mid` / `.wav` files used by the media test. `make_icon.py` regenerates the 960 × 540 firmware icon. Drop `build/little-drummer.zip` onto the VIBE FM VST window to install it.
+`wasmtest-builtin-kit.json` checks the embedded kit with no media at all: it switches to DRUM mode and strikes all 16 slots. The final 1.3.1 runs report: no-media peak `0.551`, RMS `0.0734`, hash `5cae6103`, `nan 0`, `draw_max_ms 4.02`; base `wasmtest.json` peak `0.588`, RMS `0.083`, hash `3d0350e3`, `nan 0`, `draw_max_ms 1.43`; media `wasmtest-media.json` peak `0.829`, RMS `0.0874`, hash `20c2f76b`, `nan 0`, 13 reads / 216 KB, `draw_max_ms 3.40`. `wasmtest-zip-packages.json` loads a MIDI package and a kit package from the Media folder, confirms the loads leave the pads stopped, then plays one pad at a time: peak `0.566`, RMS `0.0758`, hash `2e0b718b`, `nan 0`, 13 reads / 1846 bytes, `draw_max_ms 2.56`. `wasmtest-tempo-daw.json` checks the DAW tempo path: peak `0.538`, RMS `0.0667`, hash `d4c24cf6`, `nan 0`, `draw_max_ms 1.34`. `editor-upload-test.mjs` exercises the Editor's SDK 16 chunk protocol with a WAV kit hit, a loose MIDI beat and a quiet ZIP-derived MIDI upload: WAV `kit WAV loaded`, peak `0.554`, RMS `0.0807`, hash `4b06ee70`; MIDI `beat loaded - pad is playing`, peak `0.533`, RMS `0.1009`, hash `f09553d2`; quiet `beat loaded - press pad to play`; `nan 0` for the rendered runs. `vibe-check` passes stage 1 at 1.3.1, including no logging or storage calls in the audio path. `make_test_media.py` creates the tiny `.mid` / `.wav` files used by the media test. `make_icon.py` regenerates the 960 × 540 firmware icon. Drop `build/little-drummer.zip` onto the VIBE FM VST window to install it.
 
 ## Built-in DrumGizmo kit
 
