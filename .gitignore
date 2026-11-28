@@ -1,0 +1,10 @@
+# Generated build outputs and scripted render captures
+build/
+sdk/build/
+
+# Large upstream kit downloads (extracted test fixtures live in firmware/.../test-media)
+downloads/
+
+# Python bytecode
+__pycache__/
+*.pyc
