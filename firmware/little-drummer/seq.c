@@ -1,8 +1,10 @@
 /* SPDX-License-Identifier: Apache-2.0 – Copyright 2026 keste. VIBE FM SDK, see sdk/LICENSE and sdk/NOTICE. */
 /*
- * LITTLE DRUMMER sequencer: 16 patterns x 16 lanes x 64 sixteenth steps.
+ * LITTLE DRUMMER sequencer: 16 patterns x 16 lanes x 16 beats, stored as 64
+ * sixteenth slots for ld-seq-v1 compatibility.
  *
- * Control flow: init, clear/set/get, MIDI import/export, start/stop and store.
+ * Control flow: init, clear/set/get, beat helpers, MIDI import/export,
+ * start/stop and store.
  * Audio flow:   ld_seq_render() only. It triggers kit hits for due steps from
  *               a sample-accurate, fractional playhead; no host calls, no
  *               allocation, no maths library. The playhead is a published
@@ -102,25 +104,58 @@ int ld_seq_get(int pat, int lane, int step)
   return __atomic_load_n(&seq_data[pat][lane][step], __ATOMIC_ACQUIRE);
 }
 
+/* One visible beat keeps one hit on the first of its four stored slots. */
+void ld_seq_beat_set(int pat, int lane, int beat, int vel)
+{
+  int first, i;
+  if (pat < 0 || pat >= LD_SEQ_PATTERNS ||
+      lane < 0 || lane >= LD_SEQ_LANES ||
+      beat < 0 || beat >= LD_SEQ_BEATS) return;
+  first = beat * LD_SEQ_SUBSTEPS;
+  for (i = 0; i < LD_SEQ_SUBSTEPS; i++)
+    ld_seq_set(pat, lane, first + i, i == 0 ? vel : 0);
+}
+
+/* Older 16th patterns still read correctly: the loudest slot wins. */
+int ld_seq_beat_get(int pat, int lane, int beat)
+{
+  int first, i, best = 0;
+  if (pat < 0 || pat >= LD_SEQ_PATTERNS ||
+      lane < 0 || lane >= LD_SEQ_LANES ||
+      beat < 0 || beat >= LD_SEQ_BEATS) return 0;
+  first = beat * LD_SEQ_SUBSTEPS;
+  for (i = 0; i < LD_SEQ_SUBSTEPS; i++) {
+    int v = ld_seq_get(pat, lane, first + i);
+    if (v > best) best = v;
+  }
+  return best;
+}
+
+int ld_seq_beat_position(void)
+{
+  return ld_seq_position() / LD_SEQ_SUBSTEPS;
+}
+
 void ld_seq_import_beat(int pat, const ld_beat *b)
 {
   int i, unit, count;
   if (pat < 0 || pat >= LD_SEQ_PATTERNS || !b) return;
   ld_seq_clear(pat);
-  unit = b->tpq > 0 ? b->tpq / 4 : 24;   /* ticks per 16th; 96 TPQ -> 24 */
+  unit = b->tpq > 0 ? b->tpq : 96;        /* ticks per beat; 96 TPQ -> 96 */
   if (unit < 1) unit = 1;
   count = b->count < LD_BEAT_NOTES ? b->count : LD_BEAT_NOTES;
   for (i = 0; i < count; i++) {
     const ld_note *n = &b->n[i];
-    int step, lane, vel;
+    int beat, lane, vel;
     if (n->vel < 1) continue;
-    step = (int)n->tick / unit;           /* quantise down to a 16th */
-    if (step < 0 || step >= LD_SEQ_STEPS) continue; /* > 4 bars: drop */
+    beat = (int)n->tick / unit;            /* quantise down to a beat */
+    if (beat < 0 || beat >= LD_SEQ_BEATS) continue; /* > 4 bars: drop */
     lane = ld_kit_slot_for_note(n->note);
     if (lane < 0 || lane >= LD_SEQ_LANES) continue;
     vel = clampi(n->vel, 1, 127);
-    /* Several notes can land on one lane/step: keep the loudest hit. */
-    if (vel > ld_seq_get(pat, lane, step)) ld_seq_set(pat, lane, step, vel);
+    /* Several notes can land on one lane/beat: keep the loudest hit. */
+    if (vel > ld_seq_beat_get(pat, lane, beat))
+      ld_seq_beat_set(pat, lane, beat, vel);
   }
   name_copy(ld_seq_name[pat], b->name, LD_SEQ_NAME_LEN);
   if (b->bpm > 20.0f && b->bpm <= 400.0f) seq_bpm[pat] = b->bpm;
@@ -128,24 +163,24 @@ void ld_seq_import_beat(int pat, const ld_beat *b)
 
 void ld_seq_export_beat(int pat, ld_beat *b)
 {
-  int lane, step, i, j;
+  int lane, beat, i, j;
   if (pat < 0 || pat >= LD_SEQ_PATTERNS || !b) return;
   memset(b, 0, sizeof *b);
   b->tpq = 96;
-  b->total = 96 * LD_SEQ_STEPS;            /* 4 bars */
+  b->total = 96 * LD_SEQ_BEATS;            /* 4 bars of quarter notes */
   if (seq_bpm[pat] > 20.0f && seq_bpm[pat] <= 400.0f) b->bpm = seq_bpm[pat];
   if (ld_seq_name[pat][0]) name_copy(b->name, ld_seq_name[pat], (int)sizeof b->name);
   else name_default(b->name, pat);
   for (lane = 0; lane < LD_SEQ_LANES; lane++) {
     int note = (int)LD_KIT_NOTE[lane];     /* GM note for this kit slot */
-    for (step = 0; step < LD_SEQ_STEPS; step++) {
-      int vel = ld_seq_get(pat, lane, step);
+    for (beat = 0; beat < LD_SEQ_BEATS; beat++) {
+      int vel = ld_seq_beat_get(pat, lane, beat);
       ld_note *n;
       if (vel < 1) continue;
       if (b->count >= LD_BEAT_NOTES) break;
       n = &b->n[b->count++];
-      n->tick = (uint16_t)(step * (b->tpq / 4));
-      n->len = (uint16_t)(b->tpq / 8);     /* short gate */
+      n->tick = (uint16_t)(beat * b->tpq);
+      n->len = (uint16_t)(b->tpq / 2);     /* half-beat gate */
       n->note = (uint8_t)note;
       n->vel = (uint8_t)vel;
     }

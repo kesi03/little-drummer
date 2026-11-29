@@ -1,4 +1,4 @@
-// Regression for LITTLE DRUMMER 2.0's JSON Editor protocol: patches, sequencer,
+// Regression for LITTLE DRUMMER 2.1's JSON Editor protocol: patches, sequencer,
 // loop upload, waveform, crop and loop playback.
 //   node tools/editor-2-test.mjs build/little-drummer.wasm
 import fs from 'node:fs';
@@ -86,6 +86,11 @@ function lastWave(msgs) {
   for (const m of msgs) if (m.wave) last = m.wave;
   return last;
 }
+function lastStatusText(msgs) {
+  let last = '';
+  for (const m of msgs) if (m.text && parseStatus(m.text)) last = m.text;
+  return last;
+}
 function wavFixture(frames = 9600) {
   const dataBytes = frames * 2, out = Buffer.alloc(44 + dataBytes);
   out.write('RIFF', 0); out.writeUInt32LE(36 + dataBytes, 4);
@@ -109,6 +114,14 @@ function upload(e, msgs, data, slot, kind, name) {
   }
   editor(e, Buffer.from([0x12]));
   pump(e, msgs, 220, 4);
+}
+function noteOn(e, note, vel = 0.9) {
+  e.vibe_wasm_event(9, note, 1, vel, 0);
+  e.vibe_wasm_event(9, note, 0, 0, 0);
+}
+function padHit(e, pad, vel = 0.9) {
+  e.vibe_wasm_event(1, pad, 1, vel, 0);
+  e.vibe_wasm_event(1, pad, 0, 0, 0);
 }
 function render(e, seconds = 1) {
   const total = Math.ceil(seconds * sr / block);
@@ -142,15 +155,40 @@ pump(e, msgs, 2, 0);
 editor(e, Buffer.from([0x71, 3]));
 pump(e, msgs, 2, 0);
 
-// Sequencer: set a step, rename pattern 1, play, then clear.
+// Sequencer: beat cells, stopped + playing live record, rename, play, clear.
 editor(e, Buffer.from([0x78, 0, 0, 0, 100]));
+editor(e, Buffer.from([0x78, 0, 1, 2, 100]));
+editor(e, Buffer.from([0x78, 1, 8, 15, 110]));
+editor(e, Buffer.from([0x77, 4, 0, 1])); // arm live record
 editor(e, Buffer.concat([Buffer.from([0x79, 0]), Buffer.from('TESTBEAT')]));
-editor(e, Buffer.from([0x77, 0, 0]));
+editor(e, Buffer.from([0x66]));         // open SEQ; arming survives the page change
+noteOn(e, 36, 0.9);                     // stopped: note 36 -> lane 1, beat 16
+padHit(e, 0, 0.9);                      // stopped: pad 1 -> note 49 -> lane 12, beat 16
 s = requestStatus(e, msgs, 3);
-const seqStep = s && s.seq ? String(s.seq.steps || '').charAt(0) : '';
+const seqBits = s && s.seq ? String(s.seq.steps || '') : '';
+const seqStep = seqBits.charAt(0);
+const beatOnly = seqBits.slice(0, 4);
+const secondBeat = seqBits.slice(1 * 64 + 2 * 4, 1 * 64 + 2 * 4 + 4);
+const stoppedRec = seqBits.charAt(0 * 64 + 15 * 4) === '1' &&
+                   seqBits.charAt(11 * 64 + 15 * 4) === '1';
+const recStatus = s ? String(s.status || '') : '';
 const seqName = s && s.seq ? String(s.seq.name || '') : '';
+const seqArm = s && s.seq ? Number(s.seq.arm) : 0;
+const seqBank = s && s.seq ? Number(s.seq.bank) : 0;
+const seqLane = s && s.seq ? Number(s.seq.lane) : 0;
+const seqBeat = s && s.seq ? Number(s.seq.beat) : 0;
+editor(e, Buffer.from([0x77, 0, 0])); // play
+s = requestStatus(e, msgs, 3);
 const seqPlaying = s && s.seq ? Number(s.seq.playing) : 0;
-const seqAudio = render(e, 0.5);
+const seqAudio = render(e, 0.7);
+s = requestStatus(e, msgs, 3);
+const liveBeat = Math.max(0, Math.min(15, Number(s && s.seq ? s.seq.position_beat : 1) - 1));
+noteOn(e, 38, 0.8);                     // playing: note 38 -> lane 3 at the playhead
+s = requestStatus(e, msgs, 3);
+const liveRecBits = s && s.seq ? String(s.seq.steps || '') : '';
+const liveRec = liveRecBits.charAt(2 * 64 + liveBeat * 4) === '1';
+const statusBytes = lastStatusText(msgs).length;
+editor(e, Buffer.from([0x77, 4, 0, 0])); // disarm
 editor(e, Buffer.from([0x77, 0, 0])); // stop
 editor(e, Buffer.from([0x77, 3, 0])); // clear
 s = requestStatus(e, msgs, 3);
@@ -176,7 +214,9 @@ editor(e, Buffer.from([0x22]));
 
 const out = {
   patch: { src: patch ? patch[0] : null, preset: patch ? patch[1] : null, saveStatus: saveStatus ? saveStatus.status : '' },
-  seq: { step: seqStep, name: seqName, playing: seqPlaying, ...seqAudio,
+  seq: { step: seqStep, beatOnly, secondBeat, stoppedRec, recStatus, liveBeat, liveRec,
+         name: seqName, playing: seqPlaying, arm: seqArm, bank: seqBank,
+         lane: seqLane, beat: seqBeat, statusBytes, ...seqAudio,
          cleared: seqCleared.length === 1024 && !seqCleared.includes('1') },
   loop: { valid: loop ? loop[1] : 0, frames: loop ? loop[2] : 0, name: loop ? loop[0] : '',
           waveFrames, waveNonZero, cropStatus, ...loopAudio },
@@ -187,7 +227,11 @@ console.log(JSON.stringify(out));
 let ok = true;
 if (!patch || patch[0] !== 3 || patch[1] !== 5) ok = false;
 if (!/patches saved/.test(out.patch.saveStatus)) ok = false;
-if (seqStep !== '1' || seqName !== 'TESTBEAT' || seqPlaying !== 1 || seqAudio.nan) ok = false;
+if (seqStep !== '1' || beatOnly !== '1000' || secondBeat !== '1000' ||
+    !stoppedRec || !/rec /.test(recStatus) || !liveRec ||
+    seqName !== 'TESTBEAT' || seqPlaying !== 1 || seqArm !== 1 ||
+    seqBank !== 2 || seqLane !== 12 || seqBeat !== 16 ||
+    statusBytes > 4096 || seqAudio.nan) ok = false;
 if (!out.seq.cleared) ok = false;
 if (!loop || loop[1] !== 1 || loop[2] < 9000 || !wave || waveFrames < 9000 || !waveNonZero) ok = false;
 if (!/loop cropped/.test(cropStatus) || loopAudio.nan || loopAudio.peak < 0.01) ok = false;

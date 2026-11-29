@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>LITTLE DRUMMER · 2.0</title>
+<title>LITTLE DRUMMER · 2.1</title>
 <style>
   :root {
     --night:#100C14; --panel:#1D1428; --panel2:#2A1B39;
@@ -92,12 +92,14 @@
   .crop-readout { display:flex; gap:14px; flex-wrap:wrap; font-size:11px; color:var(--muted); margin-top:8px }
   .crop-readout span { color:var(--gold) }
   .seq-scroll { overflow:auto; max-height:430px; border:1px solid var(--line); border-radius:7px; background:var(--panel) }
-  .seq-grid { display:grid; min-width:1050px; padding:5px }
-  .seq-cell { min-width:13px; height:15px; border:1px solid var(--line); border-radius:2px; background:var(--panel2); padding:0 }
+  .seq-grid { display:grid; grid-template-columns:82px repeat(16,minmax(28px,1fr)); min-width:610px; gap:2px; padding:5px }
+  .seq-cell { min-width:28px; height:24px; border:1px solid var(--line); border-radius:2px; background:var(--panel2); padding:0 }
   .seq-cell.on { background:var(--accent); border-color:var(--accent) }
   .seq-cell.pos { outline:1px solid var(--blue); outline-offset:-1px }
-  .seq-lane { font-size:9px; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; padding-right:5px; text-align:right }
-  .seq-bar { font-size:9px; color:var(--muted); text-align:center; grid-column:2 / -1 }
+  .seq-head { font-size:9px; color:var(--muted); text-align:center; padding-top:4px }
+  .seq-head.downbeat { color:var(--gold) }
+  .seq-lane { font-size:9px; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; padding-right:5px; text-align:right; padding-top:6px }
+  .seq-bar { font-size:9px; color:var(--gold); text-align:center; padding-top:4px; border-top:1px solid var(--line) }
   .seq-info { font-size:11px; color:var(--muted); margin-top:8px }
   .meters { display:flex; gap:8px; align-items:center; font-size:10px; color:var(--muted) }
   .meter { width:100px; height:8px; border-radius:4px; background:rgba(255,255,255,.08); overflow:hidden }
@@ -109,7 +111,7 @@
 <body>
 <div class="wrap">
   <header>
-    <span class="badge">VIBE FM · 2.0</span>
+    <span class="badge">VIBE FM · 2.1</span>
     <h1>LITTLE DRUMMER</h1>
     <span id="mode" class="badge">BEAT</span>
     <span id="page" class="badge">SOUND</span>
@@ -196,8 +198,8 @@
     </section>
 
     <section class="card">
-      <h2>Sequencer · 16 patterns × 16 lanes × 4 bars</h2>
-      <p class="hint">Import the selected beat with MIDI IMPORT, edit any 16th step, then EXPORT it back to the pad. PLAY uses the same kit patches as keys, pads and MIDI notes.</p>
+      <h2>Sequencer · 16 patterns × 16 beats × 16 lanes</h2>
+      <p class="hint">Four bars shown as 16 beat columns, eight kit lanes per page. MIDI IMPORT quantises the selected pad to beats; REC writes pad or MIDI notes live. EXPORT writes the pattern back to the pad.</p>
       <div class="row">
         <label>Pattern</label><select id="seqPattern"></select>
         <label>Name</label><input id="seqName" type="text" maxlength="15" placeholder="pattern name">
@@ -208,8 +210,10 @@
       </div>
       <div class="row">
         <label>Lane</label><select id="seqLane"></select>
-        <label>Step</label><input id="seqStep" type="number" min="1" max="64" value="1">
+        <button id="seqBank">LANES 1-8</button>
+        <label>Beat</label><input id="seqStep" type="number" min="1" max="16" value="1">
         <label>Velocity</label><input id="seqVel" type="number" min="1" max="127" value="100">
+        <button id="seqRec">REC OFF</button>
       </div>
       <div class="seq-scroll"><div id="seqGrid" class="seq-grid"></div></div>
       <div id="seqInfo" class="seq-info">pattern 1 · waiting for status</div>
@@ -254,7 +258,7 @@
 
   const padEls = [], patchCells = [], deckRows = [], seqCells = [];
   let selected = 0, mode = 0, uploading = false, audioCtx = null;
-  let pendingUploadKind = 0, latest = null, waveRequested = -1;
+  let pendingUploadKind = 0, latest = null, waveRequested = -1, seqBank = 0;
 
   // --- byte helpers -----------------------------------------------------------
   function le32(v) {
@@ -424,24 +428,33 @@
   }
 
   const seqGrid = $('seqGrid');
-  for (let lane = 0; lane < 16; lane++) {
-    const label = el('div', 'seq-lane', KIT_NAME[lane]);
+  seqGrid.append(el('div', 'seq-lane', ''));
+  for (let bar = 0; bar < 4; bar++) {
+    const head = el('div', 'seq-bar', 'BAR ' + (bar + 1));
+    head.style.gridColumn = 'span 4';
+    seqGrid.append(head);
+  }
+  seqGrid.append(el('div', 'seq-lane', ''));
+  for (let beat = 0; beat < 16; beat++)
+    seqGrid.append(el('div', beat % 4 === 0 ? 'seq-head downbeat' : 'seq-head', String(beat + 1)));
+  for (let row = 0; row < 8; row++) {
+    const label = el('div', 'seq-lane', '');
     seqGrid.append(label);
-    const row = [];
-    for (let step = 0; step < 64; step++) {
+    const rowCells = [];
+    for (let beat = 0; beat < 16; beat++) {
       const b = el('button', 'seq-cell');
-      b.title = KIT_NAME[lane] + ' · step ' + (step + 1);
+      b.title = KIT_NAME[seqBank * 8 + row] + ' · beat ' + (beat + 1);
       b.onpointerdown = (e) => {
         e.preventDefault();
         const pat = num($('seqPattern').value, 0);
         const vel = clamp(Math.round(num($('seqVel').value, 100)), 1, 127);
         const on = b.classList.contains('on') ? 0 : vel;
         b.classList.toggle('on', !!on);
-        cmd(0x78, pat, lane, step, on);
+        cmd(0x78, pat, seqBank * 8 + row, beat, on);
       };
-      seqGrid.append(b); row.push(b);
+      seqGrid.append(b); rowCells.push(b);
     }
-    seqCells.push(row);
+    seqCells.push({ label, cells: rowCells });
   }
 
   $('modeBtn').onclick = () => cmd(0x60);
@@ -504,8 +517,19 @@
   $('seqImport').onclick = () => cmd(0x77, 1, num($('seqPattern').value, 0) & 15);
   $('seqExport').onclick = () => cmd(0x77, 2, num($('seqPattern').value, 0) & 15);
   $('seqClear').onclick = () => cmd(0x77, 3, num($('seqPattern').value, 0) & 15);
+  $('seqBank').onclick = () => {
+    const bank = seqBank ? 0 : 1;
+    const lane = bank * 8 + (clamp(num($('seqLane').value, 0), 0, 15) % 8);
+    seqBank = bank;
+    $('seqBank').textContent = 'LANES ' + (bank * 8 + 1) + '-' + (bank * 8 + 8);
+    setParam('seq_lane', lane); send(0x20);
+  };
+  $('seqRec').onclick = () => {
+    const on = !$('seqRec').classList.contains('on');
+    cmd(0x77, 4, num($('seqPattern').value, 0) & 15, on ? 1 : 0);
+  };
   $('seqLane').onchange = () => setParam('seq_lane', num($('seqLane').value, 0));
-  $('seqStep').onchange = () => setParam('seq_step', clamp(Math.round(num($('seqStep').value, 1)) - 1, 0, 63));
+  $('seqStep').onchange = () => setParam('seq_step', clamp(Math.round(num($('seqStep').value, 1)) - 1, 0, 15));
   $('seqVel').onchange = () => setParam('seq_velocity', clamp(Math.round(num($('seqVel').value, 100)), 1, 127));
 
   // --- firmware status / display ----------------------------------------------
@@ -611,23 +635,36 @@
 
     const seq = s.seq || {};
     const pat = clamp(num(seq.pattern, 1) - 1, 0, 15);
+    const lane = clamp(num(seq.lane, 1) - 1, 0, 15);
+    const bank = clamp(num(seq.bank, Math.floor(lane / 8) + 1), 1, 2) - 1;
+    const beat = clamp(num(seq.beat, num(seq.step, 1)), 1, 16);
+    seqBank = bank;
     $('seqPattern').value = String(pat);
     if (document.activeElement !== $('seqName')) $('seqName').value = String(seq.name || '');
-    $('seqLane').value = String(clamp(num(seq.lane, 1) - 1, 0, 15));
-    if (document.activeElement !== $('seqStep')) $('seqStep').value = String(clamp(num(seq.step, 1), 1, 64));
+    $('seqBank').textContent = 'LANES ' + (bank * 8 + 1) + '-' + (bank * 8 + 8);
+    $('seqLane').value = String(lane);
+    if (document.activeElement !== $('seqStep')) $('seqStep').value = String(beat);
     if (document.activeElement !== $('seqVel')) $('seqVel').value = String(clamp(num(seq.velocity, 100), 1, 127));
     $('seqPlay').textContent = num(seq.playing, 0) ? 'STOP' : 'PLAY';
     $('seqPlay').classList.toggle('on', !!num(seq.playing, 0));
+    $('seqRec').textContent = num(seq.arm, 0) ? 'REC ON' : 'REC OFF';
+    $('seqRec').classList.toggle('on', !!num(seq.arm, 0));
     const steps = String(seq.steps || '');
-    for (let lane = 0; lane < 16; lane++) {
-      for (let step = 0; step < 64; step++) {
-        const on = steps.charAt(lane * 64 + step) === '1';
-        seqCells[lane][step].classList.toggle('on', on);
-        seqCells[lane][step].classList.toggle('pos', step === num(seq.position, -1));
-      }
-    }
+    const posBeat = clamp(num(seq.position_beat, Math.floor(num(seq.position, 0) / 4) + 1), 1, 16);
+    seqCells.forEach((entry, row) => {
+      const cellLane = bank * 8 + row;
+      entry.label.textContent = KIT_NAME[cellLane];
+      entry.cells.forEach((cell, cellBeat) => {
+        let on = false;
+        for (let sub = 0; sub < 4; sub++)
+          if (steps.charAt(cellLane * 64 + cellBeat * 4 + sub) === '1') on = true;
+        cell.title = KIT_NAME[cellLane] + ' · beat ' + (cellBeat + 1);
+        cell.classList.toggle('on', on);
+        cell.classList.toggle('pos', cellBeat === posBeat - 1);
+      });
+    });
     $('seqInfo').textContent = 'pattern ' + (pat + 1) + ' · ' + String(seq.name || 'unnamed') +
-      ' · position ' + Math.max(0, num(seq.position, 0) + 1) + '/64';
+      ' · beat ' + posBeat + '/16 · lanes ' + (bank * 8 + 1) + '-' + (bank * 8 + 8);
 
     const meter = s.meter || [];
     $('meterL').style.width = (clamp(num(meter[0], 0), 0, 1) * 100).toFixed(1) + '%';

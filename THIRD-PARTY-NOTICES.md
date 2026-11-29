@@ -1,6 +1,6 @@
 # Third-party notices - little-drummer
 
-Version 2.0.0. Original work: Copyright (c) 2026 Kester Simm, licensed under Apache-2.0
+Version 2.1.0. Original work: Copyright (c) 2026 Kester Simm, licensed under Apache-2.0
 (see `LICENSE`). The firmware zip contains this file and the Nuked OPL3 licence
 and notice under `licenses/`; the vendored decoder headers carry their own
 licence text in this repository.

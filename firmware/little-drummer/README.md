@@ -1,38 +1,45 @@
-# LITTLE DRUMMER 2.0.0
+# LITTLE DRUMMER 2.1.0
 
-A 16-pad drum machine for VIBE FM (SDK 29, protocol 7). It plays immediately: a reduced DrumGizmo ShittyKit kit, a synth fallback, four factory MIDI beats and sixteen BEAT-NICK loop decks are built in. The custom Editor adds kit/MIDI/loop package uploads, sound-source presets, a loop waveform editor with note learn and crop, and a 16-pattern step sequencer. The firmware stays fully playable without the Editor.
+A 16-pad drum machine for VIBE FM (SDK 29, protocol 7). It plays immediately: a reduced DrumGizmo ShittyKit kit, a synth fallback, four factory MIDI beats and sixteen BEAT-NICK loop decks are built in. The custom Editor adds kit/MIDI/loop package uploads, sound-source presets, a loop waveform editor with note learn and crop, and a 16-pattern beat sequencer. The firmware stays fully playable without the Editor.
 
-## What is new in 2.0.0
+## What is new in 2.1.0
+
+- **Beat-first sequencer.** The SEQ page and custom Editor show four bars as 16 beat columns, with 16 kit lanes split into two pages of eight. MIDI import quantises notes to beats, and beat edits export back to the pad as quarter-note hits.
+- **REC live recording.** On SEQ, `REC` arms pad/key/MIDI notes: pads still play the kit and select their lane, while armed notes write the current playhead beat while playing or the selected beat while stopped.
+- **One hit per visible cell.** The compatible `ld-seq-v1` grid still stores 64 sixteenth slots, but a beat edit writes one slot and clears the other three; older patterns display as their loudest hit in each beat.
+
+Earlier 2.0.0 features, all retained:
 
 - **Three pad modes.** **F1** cycles **BEAT → DRUM → LOOP → BEAT**. Mode changes stop beats, the sequencer and loop decks so the next press starts cleanly.
 - **FM and OPL3 drum presets.** Every kit slot can play `SAMPLE`, `SYNTH`, `DX2`, `DX6` or `OPL3`, with 16 factory presets per source. DX2 is a compact 2-op engine; DX6 is a six-operator DX7-style engine with patch ideas credited to `fm1-emu`; OPL3 uses hand-written YMF262 recipes. Keys, pads, MIDI beats and the sequencer all go through the same patch bank and sound the same.
 - **Patch persistence.** **F5** / a DAW save writes `little-drummer-state`, `ld-patches-v1` and `ld-seq-v1` to `vibe_store` and restores them at startup. The Editor can export a shareable `patches.ldp` file (`LDP1` format, CRC-checked, layout-tagged) into `VIBE FM/little-drummer/` and reload the newest `.ldp` from host media.
 - **BEAT-NICK loops.** 16 stereo decks (about 5.3 s each at 48 kHz) decode WAV, MP3, FLAC, AIFF and REX from host media or Editor uploads. Pads or learned notes toggle decks; a different deck waits for the running loop end, just like the 1.3.2 MIDI-beat handoff. DAW sync can be OFF, BEAT or BAR.
 - **Loop editor.** The Editor shows a 128-bucket stereo waveform, drag-in/drag-out crop markers, TRIM SILENCE, destructive crop, per-pad note learn, clear and play/stop.
-- **16-pattern sequencer.** 16 lanes × 64 sixteenth notes (4 bars) per pattern. Import the selected MIDI beat, edit steps on the 480 × 320 display or in the Editor, name the pattern, play it, and export it back to the pad. Sequencer hits use the selected kit slot's patch.
+- **16-pattern sequencer.** Four bars, 16 kit lanes and MIDI import / export on the 480 × 320 display and in the Editor. 2.1 edits beats; the compatible `ld-seq-v1` file still holds the original sixteenth slots. Sequencer hits use the selected kit slot's patch.
 - **JSON Editor protocol.** `0x20` now returns one compact JSON status object (under the SDK's 4096-byte outbox). Old plain-text status parsing is gone; see **Editor protocol** below.
 
 Release history: **1.3.2** introduced beat-pad queueing at the loop end; **1.3.1** made one beat play at a time and added tick-0 notes plus DAW tempo; **1.3.0** added package manifests. Those behaviours are preserved.
 
 ## Modes and controls
 
-| Control | BEAT (default) | DRUM | LOOP |
-| --- | --- | --- | --- |
-| Pads 1–16 | Toggle that pad's MIDI beat; another pad queues at the loop end | Hit that pad's kit voice | Toggle that pad's loop deck; another deck queues at the loop end |
-| Keys / MIDI notes | Hit the kit | Hit the kit | Toggle the deck assigned to that note |
-| F1 | Next mode | Next mode | Next mode |
-| F2 | Open the selected file / restore the selected factory beat | Open the selected file | Open the selected loop file |
-| F3 | Play the selected pad | Hit the selected kit voice | Learn a note for the selected pad |
-| F4 | Stop all beats | Stop all voices | Clear the selected deck |
-| F5 | Save state, patches and patterns | Save | Save |
-| F6 | Next page | Next page | Next page |
-| K1–K6 | SOUND · KIT · BEAT · LOOP · FX · SEQ | same | same |
-| A / B, DATA | Previous / next pad, slot or list entry | same | same |
-| ENTER | Open a file, toggle a pad or step | hit the pad | toggle the deck |
-| PLAY / STOP | Play selected beat / stop all | play selected hit / stop all | play selected deck / stop all |
-| HOME | Show what every control does | same | same |
+| Control | BEAT (default) | DRUM | LOOP | SEQ |
+| --- | --- | --- | --- | --- |
+| Pads 1–16 | Toggle that pad's MIDI beat; another pad queues at the loop end | Hit that pad's kit voice | Toggle that pad's loop deck; another deck queues at the loop end | Play the kit and select that lane; with REC, write the beat too |
+| Keys / MIDI notes | Hit the kit | Hit the kit | Toggle the deck assigned to that note | Hit the kit; with REC, write its lane and beat |
+| F1 | Next mode | Next mode | Next mode | Next mode |
+| F2 | Open the selected file / restore the selected factory beat | Open the selected file | Open the selected loop file | Export the pattern to the pad |
+| F3 | Play the selected pad | Hit the selected kit voice | Learn a note for the selected pad | Play / stop the pattern |
+| F4 | Stop all beats | Stop all voices | Clear the selected deck | Import the pad's MIDI file |
+| F5 | Save state, patches and patterns | Save | Save | Save |
+| F6 | Next page | Next page | Next page | Next page |
+| K1–K6 | SOUND · KIT · BEAT · LOOP · FX · SEQ | same | same | same |
+| A / B, DATA | Previous / next pad, slot or list entry | same | same | Previous / next lane bank or beat |
+| ENTER | Open a file or toggle a pad | hit the pad | toggle the deck | toggle the selected beat |
+| PLAY / STOP | Play selected beat / stop all | play selected hit / stop all | play selected deck / stop all | play / stop the pattern |
+| REC | Play the selected pad | Play the selected pad | Play the selected pad | Arm / disarm live beat recording |
+| HOME | Show what every control does | same | same | same |
 
-The display's tab row, pad grid, kit/beat list and sequencer steps are tappable. Encoders 1–4 always show the four values printed above them on the open page; `vibe_led_ring` mirrors them. HOME tapped shows the controls, HOME again or RETURN closes the overview, and the host owns HOME-held / SHIFT+HOME.
+The display's tab row, pad grid, kit/beat list and sequencer beat cells are tappable. Encoders 1–4 always show the four values printed above them on the open page; `vibe_led_ring` mirrors them. HOME tapped shows the controls, HOME again or RETURN closes the overview, and the host owns HOME-held / SHIFT+HOME.
 
 Only one beat or loop plays at a time. Pressing a different stopped pad queues it; the running source finishes its loop, then the queued one starts at frame/tick zero. The queued pad flashes violet and the SOUND page shows `NEXT: PAD n`. Pressing the queued pad again cancels, and pressing the running pad stops immediately. Explicit starts (F3 / PLAY / autoplay) and mode changes cut straight to the chosen source.
 
@@ -56,7 +63,7 @@ Load a mono/stereo 8/16/24-bit PCM or 32-bit float `.wav` from host media onto t
 
 - `little-drummer-state` — parameter/UI state.
 - `ld-patches-v1` — the 16-slot patch bank.
-- `ld-seq-v1` — pattern names, steps, tempos and swing.
+- `ld-seq-v1` — pattern names, beat cells (stored as compatible sixteenth slots), tempos and swing.
 
 All three are written on **F5** / `VIBE_EV_SAVE` and loaded in `vibe_on_init`. Missing or incompatible files are ignored; the factory kit plays instead.
 
@@ -72,11 +79,14 @@ The Editor waveform uses 128 buckets, each four `int8_t` values (L min, L max, R
 
 ## Sequencer
 
-Each of the 16 patterns stores 16 lanes (kit slots) × 64 sixteenth steps, with one velocity byte per step. On the device, the SEQ page shows a 16 × 64 grid; touch a step or select it with DATA and toggle with ENTER. `PATTERN`, `LANE`, `STEP` and `VELOCITY` are that page's four encoder values.
+Each of the 16 patterns holds 16 lanes (kit slots) × 16 quarter-note beats, drawn as four bars. The on-disk format is unchanged: one lane still has 64 sixteenth slots, so old `ld-seq-v1` files load. A visible beat reads the loudest of its four slots; writing it keeps a single hit on the first slot and clears the other three. MIDI import quantises to beats and export writes one note per beat, so files stay interchangeable.
 
-- **F4** on the SEQ page or Editor **MIDI IMPORT** parses the selected pad's MIDI beat into the current pattern (notes quantised to 16ths, mapped to kit lanes).
+On the device, the SEQ page shows four bar headings, 16 beat columns and eight lanes at a time. Tap a lane name to select it, tap a beat cell to toggle it, or use `PATTERN`, `LANE`, `BEAT` and `VELOCITY` as that page's four encoder values. `A` / `B` or DATA changes lane/beat selection; the status line shows `BANK 1/2` or `BANK 2/2`.
+
+- **F4** on the SEQ page or Editor **MIDI IMPORT** parses the selected pad's MIDI beat into the current pattern (notes quantised to beats, mapped to kit lanes).
 - **F3** or Editor **PLAY** starts/stops the pattern at the TEMPO knob or DAW BPM.
 - **F2** on the SEQ page or Editor **EXPORT TO PAD** writes the pattern back as a MIDI beat on the selected pad, so MIDI and sequencer stay interchangeable.
+- **REC** on the SEQ page, or Editor **REC OFF / REC ON**, arms live recording. While playing, a pad, key or MIDI note writes its kit lane at the current beat; while stopped, it writes the selected beat. On SEQ, pads still sound the kit and select their lane. Changing mode or page disarms REC.
 - **CLEAR** or Editor **CLEAR** empties the current pattern. Names are up to 15 characters.
 
 Sequencer notes call the same `audio_trigger()` as pads and MIDI, so a DX6 kick in the sequencer sounds exactly like a DX6 kick from the keyboard.
@@ -119,13 +129,14 @@ The page in `editor/` is firmware-owned and talks only through `window.vibe`. It
   "patches": [[0, 0, "KICK"], "[src,preset,name] × 16"],
   "loops": [["editor-loop.wav", 1, 9600, 48000, 0, 41], "[name,valid,frames,rate,playing,note] × 16"],
   "crop": [1000, 8000],
-  "seq": { "pattern": 1, "name": "TESTBEAT", "playing": 0, "position": 0,
-           "lane": 1, "step": 1, "velocity": 100, "steps": "0100..." },
+  "seq": { "pattern": 1, "name": "TESTBEAT", "playing": 0, "arm": 0,
+           "position": 0, "position_beat": 1, "lane": 1, "bank": 1,
+           "step": 1, "beat": 1, "velocity": 100, "steps": "0100..." },
   "meter": [0.42, 0.39]
 }
 ```
 
-`patches` and `loops` are flat arrays; `seq.steps` is a 1024-character ASCII bit string (16 lanes × 64 steps, lane-major) to fit the 4096-byte SDK outbox. Waveform data arrives separately as `[0x57][slot][frames:4][rate:4][512 int8 bytes]`.
+`patches` and `loops` are flat arrays; `seq.steps` is a 1024-character ASCII bit string (16 lanes × 64 stored sixteenths, lane-major) to fit the 4096-byte SDK outbox. The Editor shows 16 beat columns by OR-ing each group of four bits; `position` stays 0…63 and `position_beat` / `beat` are 1…16. Waveform data arrives separately as `[0x57][slot][frames:4][rate:4][512 int8 bytes]`.
 
 Commands (single-byte unless noted):
 
@@ -145,7 +156,8 @@ Commands (single-byte unless noted):
 | `0x75 [slot,start:4,end:4]` | Crop a deck |
 | `0x76 [slot]` | Toggle a loop deck |
 | `0x77 [op,pattern]` | `1` import, `2` export, `3` clear, otherwise play/stop |
-| `0x78 [pattern,lane,step,vel]` | Set one sequencer step |
+| `0x77 [4,pattern,1\|0]` | Arm / disarm live beat recording (no fourth byte toggles) |
+| `0x78 [pattern,lane,beat,vel]` | Write one beat (first stored slot, others cleared) |
 | `0x79 [pattern,name...]` | Name a pattern |
 
 Upload framing: `[0x10][len:4][slot][kind][nameLen][flags][name]`, then `[0x11][offset:4][data]` chunks of at most 2048 bytes, then `[0x12]` to commit. `kind` is `1` kit WAV, `2` MIDI beat, `3` loop audio; `flags & 1` suppresses autoplay for ZIP-derived files.
@@ -178,21 +190,21 @@ Compress-Archive -Path build/little-drummer.wasm,build/little-drummer.json,build
 
 `tools/vibe-check.mjs` needs `HOME` set on Windows: `$env:HOME = 'C:\Users\keste'` before the command. `make_test_media.py` creates the small `.mid` / `.wav` fixtures; `make_icon.py` regenerates the 960 × 540 icon. Drop `build/little-drummer.zip` onto the VIBE FM VST window to install.
 
-### 2.0.0 validation record
+### 2.1.0 validation record
 
 | Check | Result |
 | --- | --- |
-| `vibe-check` (stage 1, 5 s) | **PASSED** — 2 flows, parallel audio, no audio-path logging/storage, valid manifest/icon/Editor/help, no NaN, robust to 5 s random events |
-| `wasmtest.json` | peak `0.758`, RMS `0.2674`, `nan 0`, hash `f1487391`, `draw_max_ms 1.46` — the hash/RMS changed from 1.3.2 because F1 now cycles into LOOP and this script plays a factory deck there; queue behaviour below is byte-identical |
-| `wasmtest-queue.json` | peak `0.585`, RMS `0.0877`, `nan 0`, hash `35320516`, `draw_max_ms 1.73` — exactly the 1.3.2 handoff baseline (queue at 0.5 s, takeover at 2.14 s, cancel, immediate stop) |
-| `wasmtest-media.json` | peak `0.783`, RMS `0.0583`, `nan 0`, hash `2bc8c649`, 13 reads / 215868 bytes, `draw_max_ms 1.54` |
-| `wasmtest-builtin-kit.json` | peak `0.551`, RMS `0.0734`, `nan 0`, hash `5cae6103`, `draw_max_ms 1.74` |
-| `wasmtest-zip-packages.json` | peak `0.565`, RMS `0.0689`, `nan 0`, hash `4bbe9460`, 13 reads / 1846 bytes, `draw_max_ms 1.39` |
-| `wasmtest-tempo-daw.json` | peak `0.538`, RMS `0.0667`, `nan 0`, hash `d4c24cf6`, `draw_max_ms 2.23` |
-| `editor-upload-test.mjs` | WAV `kit WAV loaded` peak `0.552`; MIDI `beat loaded - pad is playing` peak `0.546`; quiet `beat loaded - press pad to play`; `nan 0` |
-| `editor-2-test.mjs` | DX6 patch saved; sequencer step/name/play/clear; loop upload → waveform 9600 frames with signal → crop → loop playback peak `0.469`, `nan 0` |
+| `vibe-check` (stage 1, 5 s) | **PASSED** — 2 flows, parallel audio, no audio-path logging/storage, valid 2.1.0 manifest/icon/Editor/help, no NaN, robust to 5 s random events |
+| `wasmtest.json` | peak `0.758`, RMS `0.2674`, `nan 0`, hash `f1487391`, `draw_max_ms 2.18` — unchanged from 2.0.0; F1 still cycles into LOOP and this script plays a factory deck there |
+| `wasmtest-queue.json` | peak `0.585`, RMS `0.0877`, `nan 0`, hash `35320516`, `draw_max_ms 2.03` — exactly the 1.3.2 handoff baseline (queue at 0.5 s, takeover at 2.14 s, cancel, immediate stop) |
+| `wasmtest-media.json` | peak `0.783`, RMS `0.0583`, `nan 0`, hash `2bc8c649`, 13 reads / 215868 bytes, `draw_max_ms 1.91` |
+| `wasmtest-builtin-kit.json` | peak `0.551`, RMS `0.0734`, `nan 0`, hash `5cae6103`, `draw_max_ms 1.38` |
+| `wasmtest-zip-packages.json` | peak `0.565`, RMS `0.0689`, `nan 0`, hash `4bbe9460`, 13 reads / 1846 bytes, `draw_max_ms 1.80` |
+| `wasmtest-tempo-daw.json` | peak `0.538`, RMS `0.0667`, `nan 0`, hash `d4c24cf6`, 7 reads / 923 bytes, `draw_max_ms 1.49` |
+| `editor-upload-test.mjs` | WAV `kit WAV loaded` peak `0.552`; MIDI `beat loaded - pad is playing` peak `0.546`; quiet `beat loaded - press pad to play`; MIDI IMPORT produced 6 beat hits, 0 stray sixteenths; `nan 0` |
+| `editor-2-test.mjs` | DX6 patch saved; beat-only cells; stopped note/pad REC and playing-note REC; arm/bank/lane/beat status (`statusBytes 2421` < 4096); loop upload → waveform 9600 frames with signal → crop → loop playback peak `0.470`, `nan 0` |
 
-Final artifact: `build/little-drummer.wasm` 2417595 bytes; `build/little-drummer.zip` 1422605 bytes.
+Final artifact: `build/little-drummer.wasm` 2440055 bytes; `build/little-drummer.zip` 1430371 bytes.
 
 ## Built-in DrumGizmo kit
 

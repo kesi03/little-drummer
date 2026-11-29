@@ -48,7 +48,7 @@ function readOut(e) {
   return text;
 }
 
-// 2.0 posts one JSON status object.  Scan for it so an old plain-text message
+// 2.1 posts one JSON status object.  Scan for it so an old plain-text message
 // or a concatenated waveform message can never break the regression.
 function parseStatus(text) {
   let from = 0;
@@ -88,6 +88,17 @@ function upload(e, file, slot, kind, quiet) {
   return { bytes: data.length, status: (parsed && parsed.status) || text.split('\n')[0] };
 }
 
+function getStatus(e) {
+  editor(e, Buffer.from([0x20]));
+  let parsed = null;
+  for (let i = 0; i < 4; i++) {
+    e.vibe_wasm_draw();
+    const got = readOut(e);
+    if (got) parsed = parseStatus(got) || parsed;
+  }
+  return parsed;
+}
+
 function render(e, note) {
   const total = Math.ceil(seconds * sr / block);
   const L = new Float32Array(total * block), R = new Float32Array(total * block);
@@ -117,12 +128,26 @@ const wavAudio = render(wav.e, 36);
 const midi = instantiate();
 const midiUpload = upload(midi.e, `${fixtureDir}/test-beat.mid`, 1, 2);
 const midiAudio = render(midi.e, 36);
+editor(midi.e, Buffer.from([0x41]));   // pad 2: the file just uploaded
+editor(midi.e, Buffer.from([0x77, 1, 0])); // MIDI IMPORT -> pattern 1
+const imported = getStatus(midi.e);
+const importedSteps = imported && imported.seq ? String(imported.seq.steps || '') : '';
+let importedHits = 0, sixteenths = 0;
+for (let i = 0; i < importedSteps.length; i++) {
+  if (importedSteps[i] !== '1') continue;
+  importedHits++;
+  if (i % 4 !== 0) sixteenths++;      // a beat edit writes only the first slot
+}
+const beatImport = importedSteps.length === 1024 && importedHits > 0 && sixteenths === 0;
 
 const quiet = instantiate();
 const quietUpload = upload(quiet.e, `${fixtureDir}/test-beat.mid`, 2, 2, true);
 
-const out = { wav: { ...wavUpload, ...wavAudio }, midi: { ...midiUpload, ...midiAudio }, quiet: quietUpload, logs: wav.logs };
+const out = { wav: { ...wavUpload, ...wavAudio },
+              midi: { ...midiUpload, ...midiAudio, importedHits, sixteenths, beatImport },
+              quiet: quietUpload, logs: wav.logs };
 console.log(JSON.stringify(out));
 if (!/kit WAV loaded/.test(out.wav.status) || out.wav.peak < 0.05 || out.wav.nan) process.exitCode = 1;
 if (!/beat loaded/.test(out.midi.status) || out.midi.nan) process.exitCode = 1;
+if (!beatImport) process.exitCode = 1;
 if (!/press pad to play/.test(out.quiet.status)) process.exitCode = 1;
