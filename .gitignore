@@ -4,6 +4,7 @@ sdk/build/
 
 # Large upstream kit downloads (extracted test fixtures live in firmware/.../test-media)
 downloads/
+examples/drum-kits/*.zip
 
 # Python bytecode
 __pycache__/

@@ -1,0 +1,11 @@
+{
+  "what": "A sixteen-pad drum machine for VIBE FM: BEAT mode plays one MIDI beat per pad, DRUM mode hits a sixteen-slot GM kit, and ZIP packages load beats or WAV kits. A trimmed DrumGizmo ShittyKit kit is built in.",
+  "author": "Kester Simm",
+  "kinds": [
+    "drums"
+  ],
+  "cheat": "https://github.com/kesi03/little-drummer/blob/master/little-drummer.cheat.html",
+  "image": "docs/card.png",
+  "color": "#FF7043",
+  "sounds": "licensed: ShittyKit 1.2 by Sardonicus (DrumGizmo), CC BY 4.0 - one trimmed hit per GM slot; factory MIDI beats are original"
+}
