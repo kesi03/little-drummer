@@ -14,6 +14,10 @@ void  ld_kit_init(float sr);
 void  ld_kit_trigger(int note, int vel, float pan);   /* audio flow only */
 void  ld_kit_render(float *l, float *r, int n, const ld_kit_ctrl *c); /* audio flow only */
 
+/* Control flow: pad 0..15 -> GM note, and a note -> its kit slot. */
+int   ld_kit_pad_note(int pad);
+int   ld_kit_slot_for_note(int note);
+
 /* Control flow: load a WAV into a kit slot. The audio flow stops that slot first. */
 void  ld_kit_sample_begin(int slot);
 int   ld_kit_sample_can_write(int slot);

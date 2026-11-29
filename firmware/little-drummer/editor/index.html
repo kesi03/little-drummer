@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>LITTLE DRUMMER · 2.1</title>
+<title>LITTLE DRUMMER · 2.1.1</title>
 <style>
   :root {
     --night:#100C14; --panel:#1D1428; --panel2:#2A1B39;
@@ -23,6 +23,7 @@
   header { display:flex; align-items:center; gap:12px; flex-wrap:wrap; padding-bottom:14px; border-bottom:2px solid var(--accent) }
   .badge { border:1px dashed var(--gold); color:var(--gold); padding:4px 10px; border-radius:99px; font-size:11px; letter-spacing:.16em; white-space:nowrap }
   .badge.live { border-style:solid; color:var(--cream); border-color:var(--avo) }
+  .badge.readout { white-space:normal; border-radius:6px; letter-spacing:.04em; line-height:1.35 }
   h1 { margin:0; font-size:24px; letter-spacing:.12em; color:var(--gold) }
   header .spacer { flex:1 }
   button, select, input[type=text], input[type=number] {
@@ -111,7 +112,7 @@
 <body>
 <div class="wrap">
   <header>
-    <span class="badge">VIBE FM · 2.1</span>
+    <span class="badge">VIBE FM · 2.1.1</span>
     <h1>LITTLE DRUMMER</h1>
     <span id="mode" class="badge">BEAT</span>
     <span id="page" class="badge">SOUND</span>
@@ -160,12 +161,12 @@
 
   <section class="card">
     <h2>Patch bank · SAMPLE / SYNTH / DX2 / DX6 / OPL3</h2>
-    <p class="hint">Choose a kit slot, then a source and one of its 16 presets. DX2 = compact 2-op FM, DX6 = DX7-style six-operator FM (patch-data credit in README), OPL3 = YMF262 recipes. SAVE keeps the bank in the project; EXPORT writes patches.ldp to host media and RELOAD restores the newest one at startup.</p>
+    <p class="hint">Click a pad to target its kit slot, then choose a source and one of its 16 presets; the slot combo follows the pad and stays put. DX2 = compact 2-op FM, DX6 = DX7-style six-operator FM (patch-data credit in README), OPL3 = YMF262 recipes. SAVE keeps the bank in the project; EXPORT writes patches.ldp to host media and RELOAD restores the newest one at startup.</p>
     <div class="row">
       <label>Slot</label><select id="patchSlot"></select>
       <label>Source</label><select id="patchSource"></select>
       <label>Preset</label><select id="patchPreset"></select>
-      <span id="patchName" class="badge live">—</span>
+      <span id="patchName" class="badge live readout">—</span>
       <button id="patchSave">SAVE BANK</button>
       <button id="patchExport">EXPORT patches.ldp</button>
       <button id="patchReload">RELOAD MEDIA</button>
@@ -581,13 +582,21 @@
     patchCells.forEach((el, i) => {
       const p = Array.isArray(patches[i]) ? patches[i] : [num((patches[i] || {}).src, 0), 0, (patches[i] || {}).name];
       el.classList.toggle('sel', i === clamp(num(s.slot, 1) - 1, 0, 15));
-      el.querySelector('span').textContent = SOURCE_NAME[num(p[0], 0)] + ' · ' + String(p[2] || '—');
+      el.querySelector('span').textContent = SOURCE_NAME[clamp(num(p[0], 0), 0, 4)] +
+        ' · P' + (clamp(num(p[1], 0), 0, 15) + 1) + ' · ' + String(p[2] || '—');
     });
     const slot = clamp(num(s.slot, 1) - 1, 0, 15);
+    const src = clamp(num(s.source, 0), 0, SOURCE_NAME.length - 1);
+    const preset = clamp(num(s.preset, 0), 0, 15);
+    const patchName = Array.isArray(patches[slot]) ? String(patches[slot][2] || '') : '';
+    const padSlot = clamp(num(s.pad_slot, s.slot), 1, 16) - 1;
+    const padNote = Math.round(num(s.pad_note, 0));
     $('patchSlot').value = String(slot);
-    $('patchSource').value = String(clamp(num(s.source, 0), 0, 4));
-    $('patchPreset').value = String(clamp(num(s.preset, 0), 0, 15));
-    $('patchName').textContent = String((Array.isArray(patches[slot]) ? patches[slot][2] : '') || '—');
+    $('patchSource').value = String(src);
+    $('patchPreset').value = String(preset);
+    $('patchName').textContent = 'PAD ' + (selected + 1) + (padNote ? ' · MIDI ' + padNote : '') +
+      ' → ' + KIT_NAME[padSlot] + ' · SLOT ' + (slot + 1) + ' ' + KIT_NAME[slot] +
+      ' · ' + SOURCE_NAME[src] + ' · PRESET ' + (preset + 1) + (patchName ? ' · ' + patchName : '');
 
     const loops = s.loops || [], deck = clamp(num($('loopDeck').value, 0), 0, 15);
     const loopOf = (i) => {

@@ -142,11 +142,28 @@ function render(e, seconds = 1) {
 }
 
 const ctx = instantiate(), e = ctx.e, msgs = [];
-requestStatus(e, msgs, 3);
+let s = requestStatus(e, msgs, 3);
+
+// Pad -> patch target: a host slot choice must survive status polling, and a
+// pad choice must retarget the bank to that pad's GM slot.
+const paramSet = (id, value) => e.vibe_wasm_event(10, id, 0, value, 0);
+paramSet(3, 8);                       // kit_slot: slot 9
+s = requestStatus(e, msgs, 3);
+const explicitSlot = s ? Number(s.slot) : 0;
+paramSet(15, 2);                      // pad_source: DX2
+paramSet(16, 7);                      // pad_preset: 8
+s = requestStatus(e, msgs, 3);
+const bankStatus = s ? { source: Number(s.source), preset: Number(s.preset) } : {};
+const explicitPatch = s && Array.isArray(s.patches) ? s.patches[8] : null;
+paramSet(2, 11);                      // selected_pad 12 -> note 36 -> slot 1
+s = requestStatus(e, msgs, 3);
+const padFollowSlot = s ? Number(s.slot) : 0;
+const padMappedSlot = s ? Number(s.pad_slot) : 0;
+const padMappedNote = s ? Number(s.pad_note) : 0;
 
 // Patch bank: DX6 preset on slot 4, then the three bank actions.
 editor(e, Buffer.from([0x70, 3, 3, 5]));
-let s = requestStatus(e, msgs, 3);
+s = requestStatus(e, msgs, 3);
 const patch = s && Array.isArray(s.patches) ? s.patches[3] : null;
 editor(e, Buffer.from([0x71, 1]));
 const saveStatus = lastStatus((() => { pump(e, msgs, 2, 0); return msgs; })());
@@ -213,6 +230,10 @@ const loopAudio = render(e, 0.5);
 editor(e, Buffer.from([0x22]));
 
 const out = {
+  patchBank: { explicitSlot, source: bankStatus.source, preset: bankStatus.preset,
+               bankSrc: explicitPatch ? explicitPatch[0] : null,
+               bankPreset: explicitPatch ? explicitPatch[1] : null,
+               padFollowSlot, padMappedSlot, padMappedNote },
   patch: { src: patch ? patch[0] : null, preset: patch ? patch[1] : null, saveStatus: saveStatus ? saveStatus.status : '' },
   seq: { step: seqStep, beatOnly, secondBeat, stoppedRec, recStatus, liveBeat, liveRec,
          name: seqName, playing: seqPlaying, arm: seqArm, bank: seqBank,
@@ -225,6 +246,9 @@ const out = {
 console.log(JSON.stringify(out));
 
 let ok = true;
+if (explicitSlot !== 9 || bankStatus.source !== 2 || bankStatus.preset !== 7 ||
+    !explicitPatch || explicitPatch[0] !== 2 || explicitPatch[1] !== 7 ||
+    padFollowSlot !== 1 || padMappedSlot !== 1 || padMappedNote !== 36) ok = false;
 if (!patch || patch[0] !== 3 || patch[1] !== 5) ok = false;
 if (!/patches saved/.test(out.patch.saveStatus)) ok = false;
 if (seqStep !== '1' || beatOnly !== '1000' || secondBeat !== '1000' ||

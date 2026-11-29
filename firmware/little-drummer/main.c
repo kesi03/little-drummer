@@ -192,6 +192,7 @@ static volatile int qw, qr;
 
 static int aget(const volatile int *p) { return __atomic_load_n(p, __ATOMIC_ACQUIRE); }
 static void aset(volatile int *p, int v) { __atomic_store_n(p, v, __ATOMIC_RELEASE); }
+static void sync_patch_params(void);
 static int scaled(float v) { return (int)(v * 1000.0f + (v >= 0 ? 0.5f : -0.5f)); }
 static float q1000(int i) { return (float)aget(&pv[i]) * 0.001f; }
 static int selpad(void) { int p = (int)q1000(P_SELECT_PAD); return p < 0 ? 0 : (p >= LD_PADS ? LD_PADS - 1 : p); }
@@ -229,8 +230,7 @@ static float edit_step(int p)
 }
 static int patch_slot(void)
 {
-  int slot = ui_page == UI_KIT ? param_i(P_KIT_SLOT) :
-             ld_kit_slot_for_note(ld_kit_pad_note(selpad()));
+  int slot = param_i(P_KIT_SLOT);
   if (slot < 0 || slot >= LD_PATCH_SLOTS) slot = 0;
   return slot;
 }
@@ -277,6 +277,18 @@ static void set_param(int i, float v, int from_host)
     v = p->min + (float)((int)((v - p->min) / span * (p->steps - 1) + 0.5f)) * span / (float)(p->steps - 1);
   }
   aset(&pv[i], scaled(v));
+  if (i == P_SELECT_PAD) {
+    /* Pads are the short way to a kit slot: selecting one targets its patch. */
+    int slot = ld_kit_slot_for_note(ld_kit_pad_note(param_i(P_SELECT_PAD)));
+    if (slot < 0 || slot >= LD_PATCH_SLOTS) slot = 0;
+    if (param_i(P_KIT_SLOT) != slot) {
+      aset(&pv[P_KIT_SLOT], scaled((float)slot));
+      vibe_param_set(P_KIT_SLOT, (float)slot);
+    }
+    sync_patch_params();
+  } else if (i == P_KIT_SLOT) {
+    sync_patch_params();
+  }
   if (i == P_PAD_SOURCE || i == P_PAD_PRESET)
     ld_patch_set_factory(patch_slot(), param_i(P_PAD_SOURCE), param_i(P_PAD_PRESET));
   if (!from_host) vibe_param_set(i, v);
@@ -1507,6 +1519,10 @@ static void handle_editor(int n)
       int slot = b[1] & 15, src = b[2], preset = b[3];
       if (src < 0 || src >= LD_SRC_N) src = LD_SRC_SAMPLE;
       if (preset < 0 || preset > 15) preset = 0;
+      if (param_i(P_KIT_SLOT) != slot) {
+        aset(&pv[P_KIT_SLOT], scaled((float)slot));
+        vibe_param_set(P_KIT_SLOT, (float)slot);
+      }
       aset(&pv[P_PAD_SOURCE], scaled(src));
       aset(&pv[P_PAD_PRESET], scaled(preset));
       vibe_param_set(P_PAD_SOURCE, (float)src);
@@ -1662,16 +1678,27 @@ static void j_flt(float v)
 
 static void build_status(void)
 {
-  int i, lane, step, q, pat = param_i(P_SEQ_PATTERN) & 15;
+  int i, lane, step, q, slot, src, preset, pad_note, pad_slot;
+  int pat = param_i(P_SEQ_PATTERN) & 15;
   js_len = 0; js[0] = 0;
+  slot = patch_slot();
+  src = g_ld_patches[slot].src;
+  preset = g_ld_patches[slot].preset;
+  if (src < 0 || src >= LD_SRC_N) src = LD_SRC_SAMPLE;
+  if (preset < 0 || preset > 15) preset = 0;
+  pad_note = ld_kit_pad_note(selpad());
+  pad_slot = ld_kit_slot_for_note(pad_note);
+  if (pad_slot < 0 || pad_slot >= LD_PATCH_SLOTS) pad_slot = slot;
   j_raw("{\"page\":");
   j_str(PAGE_NAME[ui_page]);
   j_raw(",\"mode\":");
   j_str(loop_mode() ? "LOOP" : drum_mode() ? "DRUM" : "BEAT");
   j_raw(",\"pad\":"); j_num(selpad() + 1);
-  j_raw(",\"slot\":"); j_num(patch_slot() + 1);
-  j_raw(",\"source\":"); j_num(param_i(P_PAD_SOURCE));
-  j_raw(",\"preset\":"); j_num(param_i(P_PAD_PRESET));
+  j_raw(",\"slot\":"); j_num(slot + 1);
+  j_raw(",\"source\":"); j_num(src);
+  j_raw(",\"preset\":"); j_num(preset);
+  j_raw(",\"pad_note\":"); j_num(pad_note);
+  j_raw(",\"pad_slot\":"); j_num(pad_slot + 1);
   j_raw(",\"status\":"); j_strn(status, 64);
   j_raw(",\"learn\":"); j_num(learn_slot >= 0 ? learn_slot + 1 : 0);
   q = bn_loop_queued();
@@ -2514,10 +2541,14 @@ static void sync_patch_params(void)
   preset = g_ld_patches[slot].preset;
   if (src < 0 || src >= LD_SRC_N) src = LD_SRC_SAMPLE;
   if (preset < 0 || preset > 15) preset = 0;
-  aset(&pv[P_PAD_SOURCE], scaled((float)src));
-  aset(&pv[P_PAD_PRESET], scaled((float)preset));
-  vibe_param_set(P_PAD_SOURCE, (float)src);
-  vibe_param_set(P_PAD_PRESET, (float)preset);
+  if (param_i(P_PAD_SOURCE) != src) {
+    aset(&pv[P_PAD_SOURCE], scaled((float)src));
+    vibe_param_set(P_PAD_SOURCE, (float)src);
+  }
+  if (param_i(P_PAD_PRESET) != preset) {
+    aset(&pv[P_PAD_PRESET], scaled((float)preset));
+    vibe_param_set(P_PAD_PRESET, (float)preset);
+  }
 }
 
 void vibe_on_init(float sample_rate)
@@ -2541,7 +2572,7 @@ void vibe_on_init(float sample_rate)
   for (i = 0; i < P_COUNT; i++) vibe_editor_control(i, PARAMS[i].steps > 1 ? VIBE_CTL_MENU : VIBE_CTL_KNOB);
   vibe_param_help(P_PAD_MODE, "BEAT: a pad toggles its beat; another pad waits for the loop end. DRUM: pads, keys and MIDI hit the kit.");
   vibe_param_help(P_SELECT_PAD, "The pad shown in the grid; A / B or DATA walk through all 16. A MIDI package maps pad1…pad16.");
-  vibe_param_help(P_KIT_SLOT, "Drop a .wav or a kit package ZIP onto a GM slot from KIT, host window or Editor; stored ZIPs also load from media.");
+  vibe_param_help(P_KIT_SLOT, "Kit slot for uploads and patches. Selecting a pad targets that slot; Editor Source / Preset edit the target.");
   vibe_param_help(P_TEMPO, "Tempo for factory beats and MIDI files without a tempo meta event.");
   vibe_param_help(P_TEMPO_SYNC, "DAW uses the host tempo when one is available; FILE uses each MIDI file's own tempo.");
   vibe_param_help(P_HUMANIZE, "Small, deterministic velocity variations, DrumGizmo-style.");
@@ -2603,5 +2634,5 @@ void vibe_on_init(float sample_rate)
   src_want = 1;
   vibe_media_dropped(dropped_path, sizeof dropped_path, &dropped_pad, 0, 0);
   work();
-  vibe_log("LITTLE DRUMMER 2.1 ready - beat pads, loop decks, DX2/DX6/OPL3, 16 beat patterns");
+  vibe_log("LITTLE DRUMMER 2.1.1 ready - pads target kit slots, beat pads, loops, DX2/DX6/OPL3");
 }

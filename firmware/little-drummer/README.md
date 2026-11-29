@@ -1,6 +1,13 @@
-# LITTLE DRUMMER 2.1.0
+# LITTLE DRUMMER 2.1.1
 
 A 16-pad drum machine for VIBE FM (SDK 29, protocol 7). It plays immediately: a reduced DrumGizmo ShittyKit kit, a synth fallback, four factory MIDI beats and sixteen BEAT-NICK loop decks are built in. The custom Editor adds kit/MIDI/loop package uploads, sound-source presets, a loop waveform editor with note learn and crop, and a 16-pattern beat sequencer. The firmware stays fully playable without the Editor.
+
+## What is new in 2.1.1
+
+- **Pad → patch workflow.** Selecting a pad (Editor click, touch, pad button or parameter) now targets that pad's General MIDI kit slot. `KIT SLOT`, `KIT SOUND` and `PRESET` follow the target, so choosing a slot in the Editor's combo no longer snaps back on the next status poll.
+- **Patch readout.** The Editor patch card shows `PAD n · MIDI note → kit voice · SLOT n name · SOURCE · PRESET n · patch name`; the patch grid shows each slot's source, preset number and name. Source / Preset always edit the currently targeted slot.
+
+The 2.1.0 beat grid, live REC, MIDI file import and all audio behaviour are unchanged.
 
 ## What is new in 2.1.0
 
@@ -57,7 +64,7 @@ The kit has 16 General MIDI drum slots: kick, kick 2, snare, rim, clap, closed/p
 | `DX6` | Six-operator DX7-style FM (16 percussive presets) |
 | `OPL3` | YMF262 recipes with 18-channel allocation (16 percussive presets) |
 
-Load a mono/stereo 8/16/24-bit PCM or 32-bit float `.wav` from host media onto the selected kit slot, or drop a kit package in the Editor. Editor WAV conversion downmixes, peak-normalises, tail-fades and caps kit samples at two seconds. The KIT page browses sources and files; `KIT SLOT`, `KIT SOUND` and `PRESET` are the four values on that page.
+Load a mono/stereo 8/16/24-bit PCM or 32-bit float `.wav` from host media onto the selected kit slot, or drop a kit package in the Editor. Editor WAV conversion downmixes, peak-normalises, tail-fades and caps kit samples at two seconds. The KIT page browses sources and files; `KIT SLOT`, `KIT SOUND` and `PRESET` are the four values on that page. Selecting a pad targets its GM slot, so the pad → source → preset workflow works on the device and in the Editor without a separate assignment step.
 
 ### Patch persistence
 
@@ -123,7 +130,8 @@ The page in `editor/` is firmware-owned and talks only through `window.vibe`. It
 ```json
 {
   "page": "LOOP", "mode": "LOOP", "pad": 6, "slot": 4,
-  "source": 3, "preset": 5, "status": "loop cropped", "learn": 0,
+  "source": 3, "preset": 5, "pad_note": 44, "pad_slot": 7,
+  "status": "loop cropped", "learn": 0,
   "queued": 0, "beats": ["FOUR FLOOR", "..."], "positions": [0, "..."],
   "playing": [0, "..."],
   "patches": [[0, 0, "KICK"], "[src,preset,name] × 16"],
@@ -136,7 +144,7 @@ The page in `editor/` is firmware-owned and talks only through `window.vibe`. It
 }
 ```
 
-`patches` and `loops` are flat arrays; `seq.steps` is a 1024-character ASCII bit string (16 lanes × 64 stored sixteenths, lane-major) to fit the 4096-byte SDK outbox. The Editor shows 16 beat columns by OR-ing each group of four bits; `position` stays 0…63 and `position_beat` / `beat` are 1…16. Waveform data arrives separately as `[0x57][slot][frames:4][rate:4][512 int8 bytes]`.
+`slot`, `source` and `preset` describe the targeted patch bank slot; `pad_note` / `pad_slot` describe the selected pad's own GM mapping so the Editor can show the pad → kit voice path. `patches` and `loops` are flat arrays; `seq.steps` is a 1024-character ASCII bit string (16 lanes × 64 stored sixteenths, lane-major) to fit the 4096-byte SDK outbox. The Editor shows 16 beat columns by OR-ing each group of four bits; `position` stays 0…63 and `position_beat` / `beat` are 1…16. Waveform data arrives separately as `[0x57][slot][frames:4][rate:4][512 int8 bytes]`.
 
 Commands (single-byte unless noted):
 
@@ -190,6 +198,22 @@ Compress-Archive -Path build/little-drummer.wasm,build/little-drummer.json,build
 
 `tools/vibe-check.mjs` needs `HOME` set on Windows: `$env:HOME = 'C:\Users\keste'` before the command. `make_test_media.py` creates the small `.mid` / `.wav` fixtures; `make_icon.py` regenerates the 960 × 540 icon. Drop `build/little-drummer.zip` onto the VIBE FM VST window to install.
 
+### 2.1.1 validation record
+
+| Check | Result |
+| --- | --- |
+| `vibe-check` (stage 1, 5 s) | **PASSED** — 2 flows, parallel audio, valid 2.1.1 manifest/icon/Editor/help, no NaN, start without an over-budget block (longest 54 %), robust to 5 s random events |
+| `wasmtest.json` | peak `0.758`, RMS `0.2674`, `nan 0`, hash `f1487391`, `draw_max_ms 1.59` — 2.1.0 audio unchanged |
+| `wasmtest-queue.json` | peak `0.585`, RMS `0.0877`, `nan 0`, hash `35320516`, `draw_max_ms 1.77` — 1.3.2 handoff unchanged |
+| `wasmtest-media.json` | peak `0.783`, RMS `0.0583`, `nan 0`, hash `2bc8c649`, 13 reads / 215868 bytes, `draw_max_ms 1.64` |
+| `wasmtest-builtin-kit.json` | peak `0.551`, RMS `0.0734`, `nan 0`, hash `5cae6103`, `draw_max_ms 1.68` |
+| `wasmtest-zip-packages.json` | peak `0.565`, RMS `0.0689`, `nan 0`, hash `4bbe9460`, 13 reads / 1846 bytes, `draw_max_ms 2.34` |
+| `wasmtest-tempo-daw.json` | peak `0.538`, RMS `0.0667`, `nan 0`, hash `d4c24cf6`, 7 reads / 923 bytes, `draw_max_ms 2.62` |
+| `editor-2-test.mjs` | Slot combo survives polling (`slot 9`), Source/Preset from bank (`DX2` / preset 8), pad 12 follows to slot 1 / note 36; beat-only cells, stopped/playing REC, loop waveform/crop/playback; `statusBytes 2449` < 4096 |
+| `editor-upload-test.mjs` | WAV `kit WAV loaded` peak `0.552`; MIDI `beat loaded - pad is playing` peak `0.546`; MIDI IMPORT produced 6 beat hits, 0 stray sixteenths; `nan 0` |
+
+Final 2.1.1 artifact: `build/little-drummer.wasm` 2443048 bytes; `build/little-drummer.zip` 1431223 bytes.
+
 ### 2.1.0 validation record
 
 | Check | Result |
@@ -204,7 +228,7 @@ Compress-Archive -Path build/little-drummer.wasm,build/little-drummer.json,build
 | `editor-upload-test.mjs` | WAV `kit WAV loaded` peak `0.552`; MIDI `beat loaded - pad is playing` peak `0.546`; quiet `beat loaded - press pad to play`; MIDI IMPORT produced 6 beat hits, 0 stray sixteenths; `nan 0` |
 | `editor-2-test.mjs` | DX6 patch saved; beat-only cells; stopped note/pad REC and playing-note REC; arm/bank/lane/beat status (`statusBytes 2421` < 4096); loop upload → waveform 9600 frames with signal → crop → loop playback peak `0.470`, `nan 0` |
 
-Final artifact: `build/little-drummer.wasm` 2440055 bytes; `build/little-drummer.zip` 1430371 bytes.
+2.1.0 artifact at release: `build/little-drummer.wasm` 2440055 bytes; `build/little-drummer.zip` 1430371 bytes.
 
 ## Built-in DrumGizmo kit
 
