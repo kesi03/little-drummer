@@ -5,6 +5,8 @@
  *   BEAT mode (default): each of the 16 pads holds one Standard MIDI File beat,
  *                        loaded from host media or dropped onto the host window.
  *                        Pressing a pad toggles that beat; a beat plays the kit.
+ *                        Another pad waits for the playing beat to reach its
+ *                        loop end, then takes over from frame zero.
  *   DRUM mode:            pressing a pad (or any MIDI note / keyboard key) hits
  *                        the loaded drum kit directly. Press F1 to switch modes.
  *
@@ -83,7 +85,7 @@ static const vibe_card CARDS[] = {
 
 static const char *const HELP[] = {
   "KEYS", "hit the drum kit", "MIDI NOTES", "hit the drum kit (GM map)",
-  "PADS", "BEAT: toggle beat · DRUM: hit kit", "F1", "BEAT / DRUM mode",
+  "PADS", "BEAT: toggle · next pad waits for loop end · DRUM: hit kit", "F1", "BEAT / DRUM mode",
   "F2", "clear pad / load selected file", "F3", "play selected pad",
   "MEDIA ZIP", "stored kit / MIDI package from KIT or BEAT",
   "F4", "stop every beat", "F5", "save state", "F6", "next page",
@@ -110,7 +112,8 @@ static const char *const ENC_NAME[4] = { "VALUE 1", "VALUE 2", "VALUE 3", "VALUE
 /* ---- cross-flow, single-writer values -------------------------------------------------------------- */
 static float sr;
 static volatile int pv[P_COUNT];
-static volatile int pad_run[LD_PADS];       /* control -> audio */
+static volatile int pad_run[LD_PADS];       /* audio -> control: which beats are playing */
+static volatile int pad_queued;             /* audio -> control: pad waiting for the loop end, or -1 */
 static volatile int pad_hit[LD_PADS];       /* audio -> control */
 static volatile int pad_pos[LD_PADS];       /* audio -> control, 0..1000 */
 static volatile int active_buf[LD_PADS];    /* control -> audio */
@@ -123,7 +126,7 @@ static int pad_flash[LD_PADS], last_hit[LD_PADS], meter_l, meter_r;
 static char beat_name[LD_PADS][44];
 
 /* ---- event queue: control -> audio ------------------------------------------------------------------ */
-enum { Q_NOTE = 1, Q_START, Q_STOP, Q_ALLSTOP };
+enum { Q_NOTE = 1, Q_START, Q_STOP, Q_ALLSTOP, Q_TOGGLE };
 static volatile uint8_t q_type[LD_QUEUE], q_note[LD_QUEUE], q_vel[LD_QUEUE];
 static volatile int qw, qr;
 
@@ -305,7 +308,6 @@ static int publish_beat(int slot, const ld_beat *src, const char *name, int auto
     start_pad(slot);
     set_status("beat loaded - pad is playing");
   } else {
-    aset(&pad_run[slot], 0);
     post(Q_STOP, slot, 0);
     set_status("beat loaded - press pad to play");
   }
@@ -974,7 +976,7 @@ static void load_state(void)
   }
   ui_page = buf[P_COUNT + 1];
   if (ui_page < 0 || ui_page >= UI_N) ui_page = UI_SOUND;
-  for (i = 0; i < LD_PADS; i++) pad_run[i] = 0;   /* never auto-start a loaded beat */
+  /* Saved playing states are ignored: the audio flow starts pad 1 on init. */
 }
 
 /* ---- actions ---------------------------------------------------------------------------------------- */
@@ -986,26 +988,26 @@ static void pad_action(int pad)
     post(Q_NOTE, ld_kit_pad_note(pad), 112);
     pad_flash[pad] = 10;
   } else {
-    if (aget(&pad_run[pad])) stop_pad(pad);
-    else start_pad(pad);                 /* starting a pad stops the other 15 */
+    /* The audio flow owns the playing state: it stops this pad, queues the
+     * pad, or starts it at once, depending on what is playing right now. */
+    post(Q_TOGGLE, pad, 0);
+    pad_flash[pad] = 10;
   }
 }
 
+/* F3 / PLAY / autoplay are explicit starts: cut to the pad immediately. */
 static void start_pad(int pad)
 {
   if (pad < 0 || pad >= LD_PADS) return;
-  stop_all();
-  aset(&pad_run[pad], 1); post(Q_START, pad, 0); pad_flash[pad] = 10;
+  post(Q_START, pad, 0); pad_flash[pad] = 10;
 }
 static void stop_pad(int pad)
 {
   if (pad < 0 || pad >= LD_PADS) return;
-  aset(&pad_run[pad], 0); post(Q_STOP, pad, 0);
+  post(Q_STOP, pad, 0);
 }
 static void stop_all(void)
 {
-  int i;
-  for (i = 0; i < LD_PADS; i++) stop_pad(i);
   post(Q_ALLSTOP, 0, 0);
   set_status("all beats stopped");
 }
@@ -1122,7 +1124,7 @@ static void build_status(char *out, int max)
     char t[80], num[12];
     scpy(t, "\nP", sizeof t); scat(t, vg_itoa(i + 1, num), sizeof t);
     scat(t, " ", sizeof t); scat(t, beat_name[i], sizeof t);
-    scat(t, aget(&pad_run[i]) ? " PLAY" : " STOP", sizeof t);
+    scat(t, aget(&pad_run[i]) ? " PLAY" : (aget(&pad_queued) == i ? " NEXT" : " STOP"), sizeof t);
     scat(t, " ", sizeof t); scat(t, vg_itoa(aget(&pad_pos[i]) / 10, num), sizeof t);
     scat(t, "%", sizeof t);
     if (n + (int)strlen(t) >= max) break;
@@ -1263,13 +1265,55 @@ static int audio_run[LD_PADS];
 static float beat_pos[LD_PADS];
 static int beat_zero[LD_PADS];   /* fire the notes on tick 0 once when a pad starts */
 
+/* The audio flow owns the transport.  Control-flow commands arrive as events;
+ * pad_run and pad_queued are its single-writer mirror for the display. */
+static void audio_start(int pad)
+{
+  int i;
+  for (i = 0; i < LD_PADS; i++) {
+    audio_run[i] = 0; beat_pos[i] = 0.0f; beat_zero[i] = 0;
+    aset(&pad_run[i], 0); aset(&pad_pos[i], 0);
+  }
+  aset(&pad_queued, -1);
+  audio_run[pad] = 1; beat_pos[pad] = 0.0f; beat_zero[pad] = 1;
+  aset(&pad_run[pad], 1);
+}
+
+static void audio_stop(int pad)
+{
+  audio_run[pad] = 0; beat_pos[pad] = 0.0f; beat_zero[pad] = 0;
+  aset(&pad_run[pad], 0); aset(&pad_pos[pad], 0);
+  if (aget(&pad_queued) == pad) aset(&pad_queued, -1);
+}
+
+static void audio_stop_all(void)
+{
+  int i;
+  for (i = 0; i < LD_PADS; i++) audio_stop(i);
+  aset(&pad_queued, -1);
+}
+
+/* BEAT-NICK handoff: pressing the playing pad stops it now; pressing another
+ * pad queues it until the running beat reaches its loop end; pressing the
+ * queued pad again cancels the queue. */
+static void audio_toggle(int pad)
+{
+  int i, cur = -1;
+  if (pad < 0 || pad >= LD_PADS) return;
+  if (audio_run[pad]) { audio_stop(pad); return; }
+  if (aget(&pad_queued) == pad) { aset(&pad_queued, -1); return; }
+  for (i = 0; i < LD_PADS; i++) if (audio_run[i]) { cur = i; break; }
+  if (cur >= 0) aset(&pad_queued, pad);   /* the loop ends, then this pad starts */
+  else audio_start(pad);
+}
+
 void vibe_on_audio(const float *in, float *l, float *r, int frames)
 {
   ld_kit_ctrl kc;
   ld_fx_ctrl fc;
   float vol, fallback_bpm;
   const vibe_transport_info *tr;
-  int follow_daw, i, j, head;
+  int follow_daw, i, head;
   (void)in;
   fc.drive = q1000(P_DRIVE); fc.comp = q1000(P_COMP);
   fc.low = 0.35f; fc.high = q1000(P_BRIGHT); fc.space = q1000(P_REVERB);
@@ -1286,9 +1330,10 @@ void vibe_on_audio(const float *in, float *l, float *r, int frames)
   for (; qr != head; qr = (qr + 1) % LD_QUEUE) {
     int t = q_type[qr], note = q_note[qr], vel = q_vel[qr];
     if (t == Q_NOTE) ld_kit_trigger(note, vel, ((note % 5) - 2) * 0.22f);
-    else if (t == Q_START) { audio_run[note & 15] = 1; beat_pos[note & 15] = 0.0f; beat_zero[note & 15] = 1; }
-    else if (t == Q_STOP) { audio_run[note & 15] = 0; beat_pos[note & 15] = 0.0f; beat_zero[note & 15] = 0; }
-    else if (t == Q_ALLSTOP) for (j = 0; j < LD_PADS; j++) { audio_run[j] = 0; beat_pos[j] = 0.0f; beat_zero[j] = 0; }
+    else if (t == Q_START) audio_start(note & 15);
+    else if (t == Q_STOP) audio_stop(note & 15);
+    else if (t == Q_ALLSTOP) audio_stop_all();
+    else if (t == Q_TOGGLE) audio_toggle(note & 15);
   }
 
   for (i = 0; i < LD_PADS; i++) {
@@ -1314,6 +1359,21 @@ void vibe_on_audio(const float *in, float *l, float *r, int frames)
     start = beat_pos[i];
     beat_pos[i] = start + adv;
     wrapped = b->total > 0 && beat_pos[i] >= (float)b->total;
+    /* The queued pad takes over at the loop end, just before this beat's
+     * tick-0 notes fire again. */
+    if (wrapped) {
+      int next = aget(&pad_queued), nbi;
+      if (next >= 0 && next < LD_PADS && next != i) {
+        nbi = __atomic_load_n(&active_buf[next], __ATOMIC_ACQUIRE);
+        if (nbi < 0 || nbi >= LD_BEAT_BUFS) nbi = 0;
+        if (__atomic_load_n(&beats[nbi][next].count, __ATOMIC_ACQUIRE) > 0) {
+          audio_stop(i);
+          audio_start(next);
+          continue;
+        }
+        aset(&pad_queued, -1);   /* an empty pad cannot take over */
+      }
+    }
     for (notei = 0; notei < count && notei < LD_BEAT_NOTES; notei++) {
       ld_note *n = &b->n[notei];
       int tick = n->tick, vel = n->vel, h;
@@ -1401,28 +1461,36 @@ static void draw_pad_grid(void)
     C_ACC, C_GOLD, C_BLUE, C_VIOLET, C_AVO, C_BLUE, C_BLUE, C_VIOLET,
     C_VIOLET, C_GOLD, C_GOLD, C_RED, C_ACC, C_ACC, C_GOLD, C_AVO
   };
-  int p;
+  int p, queued = aget(&pad_queued);
   for (p = 0; p < LD_PADS; p++) {
     int col = p & 3, row = p >> 2, x = 8 + col * 116, y = 116 + row * 38;
-    int run = aget(&pad_run[p]), hit = pad_flash[p], sel = selpad() == p;
+    int run = aget(&pad_run[p]), next = queued == p, hit = pad_flash[p], sel = selpad() == p;
     uint32_t c = PAD_COL[p];
     char t[24], n[12];
-    vg_round(x, y, 112, 36, 5, hit > 4 ? c : run ? C_PANEL2 : C_PANEL);
-    vg_frame(x, y, 112, 36, sel ? 2 : 1, sel ? C_CREAM : (run ? c : 0x3A2B48));
+    vg_round(x, y, 112, 36, 5, hit > 4 ? c : (run || next) ? C_PANEL2 : C_PANEL);
+    vg_frame(x, y, 112, 36, (sel || next) ? 2 : 1,
+             sel ? C_CREAM : next ? C_VIOLET : (run ? c : 0x3A2B48));
     scpy(t, drum_mode() ? LD_KIT_NAME[ld_kit_slot_for_note(ld_kit_pad_note(p))] : beat_name[p], sizeof t);
     vg_text(t, x + 6, y + 3, VG_SMALL, hit > 2 ? C_CREAM : C_CREAM, VG_LEFT);
     scpy(t, "P", 24); scat(t, vg_itoa(p + 1, n), 24);
-    vg_text(t, x + 106, y + 3, VG_SMALL, run ? c : C_MUTED, VG_RIGHT);
+    vg_text(t, x + 106, y + 3, VG_SMALL, run ? c : next ? C_VIOLET : C_MUTED, VG_RIGHT);
     if (!drum_mode()) {
       int pos = aget(&pad_pos[p]);
-      vg_rect(x + 6, y + 25, (int)(100 * pos / 1000), 4, c);
+      vg_rect(x + 6, y + 25, (int)(100 * pos / 1000), 4, next ? C_VIOLET : c);
     } else {
       vg_rect(x + 6, y + 25, hit > 0 ? 100 : 0, 4, c);
     }
-    vibe_led_pad(p, c, run ? 0.55f : 0.0f);
+    vibe_led_pad(p, c, run ? 0.55f : next ? 0.25f : 0.0f);
   }
-  vg_text(drum_mode() ? "DRUM: pads / keys / MIDI hit the kit" : "BEAT: press a pad to toggle its MIDI file",
-          240, 274, VG_SMALL, C_MUTED, VG_CENTER);
+  if (!drum_mode() && queued >= 0 && queued < LD_PADS) {
+    char t[56], n[12];
+    scpy(t, "NEXT: PAD ", sizeof t); scat(t, vg_itoa(queued + 1, n), sizeof t);
+    scat(t, " - waits for loop end", sizeof t);
+    vg_text(t, 240, 274, VG_SMALL, C_VIOLET, VG_CENTER);
+  } else {
+    vg_text(drum_mode() ? "DRUM: pads / keys / MIDI hit the kit" : "BEAT: press a pad to toggle its MIDI file",
+            240, 274, VG_SMALL, C_MUTED, VG_CENTER);
+  }
 }
 
 static void draw_browser(void)
@@ -1516,7 +1584,9 @@ static void draw_seq(void)
   scpy(t, "PAD ", sizeof t); scat(t, vg_itoa(p + 1, n), sizeof t);
   scat(t, "  ", sizeof t); scat(t, beat_name[p], sizeof t);
   vg_text(t, 14, 218, VG_MED, C_GOLD, VG_LEFT);
-  vg_text(drum_mode() ? "DRUM mode - MIDI/keys play kit live" : aget(&pad_run[p]) ? "PLAYING - press pad to stop" : "STOPPED - press pad to play",
+  vg_text(drum_mode() ? "DRUM mode - MIDI/keys play kit live" :
+          aget(&pad_run[p]) ? "PLAYING - press pad to stop" :
+          aget(&pad_queued) == p ? "QUEUED - starts at loop end" : "STOPPED - press pad to play",
           14, 244, VG_SMALL, C_MUTED, VG_LEFT);
   vg_text(status, 14, 266, VG_SMALL, C_AVO, VG_LEFT);
 }
@@ -1615,7 +1685,7 @@ void vibe_on_init(float sample_rate)
   vibe_editor_tab_color("D", C_VIOLET);
   vibe_editor_tab_color("E", C_AVO);
   for (i = 0; i < P_COUNT; i++) vibe_editor_control(i, PARAMS[i].steps > 1 ? VIBE_CTL_MENU : VIBE_CTL_KNOB);
-  vibe_param_help(P_PAD_MODE, "BEAT: a pad toggles its loaded MIDI file. DRUM: pads, keys and MIDI hit the kit.");
+  vibe_param_help(P_PAD_MODE, "BEAT: a pad toggles its beat; another pad waits for the loop end. DRUM: pads, keys and MIDI hit the kit.");
   vibe_param_help(P_SELECT_PAD, "The pad shown in the grid; A / B or DATA walk through all 16. A MIDI package maps pad1…pad16.");
   vibe_param_help(P_KIT_SLOT, "Drop a .wav or a kit package ZIP onto a GM slot from KIT, host window or Editor; stored ZIPs also load from media.");
   vibe_param_help(P_TEMPO, "Tempo for factory beats and MIDI files without a tempo meta event.");
@@ -1650,6 +1720,7 @@ void vibe_on_init(float sample_rate)
     beat_pos[i] = 0.0f;
   }
   load_state();
+  aset(&pad_queued, -1);
   aset(&pad_run[0], 1);
   audio_run[0] = 1;
   set_status("ready - F1 switches pad mode");

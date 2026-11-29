@@ -2,6 +2,8 @@
 
 A 16-pad drum machine for VIBE FM (SDK 29). No setup is needed: a reduced DrumGizmo ShittyKit kit, a synth fallback and four factory beats play immediately. The custom Editor can also unpack a kit `.zip` straight into the 16 slots.
 
+**1.3.2:** pressing another BEAT pad now queues it instead of cutting the running beat: the current beat plays to the end of its loop, then the queued pad starts from tick 0. The queued pad lights violet; pressing it again cancels the queue, and pressing the playing pad still stops it.
+
 **1.3.1:** only one beat pad plays at a time; loading a ZIP stops playback and leaves every pad stopped so you choose what to play. MIDI notes on tick 0 now fire when a beat starts and at each loop. Tempo follows the DAW when one is available, otherwise each MIDI file's own tempo is used (factory beats and files with no tempo use the TEMPO knob).
 
 **1.3.0:** adds package manifests so the firmware can tell a MIDI package (files mapped to pads) from a drum-kit package (WAVs mapped to GM slots). Stored ZIPs load straight from the host Media folder, from a window drop, or from the Editor; 176 ready-made genre-variation MIDI packages are generated in the midi-2-reason-drummer project.
@@ -10,7 +12,7 @@ A 16-pad drum machine for VIBE FM (SDK 29). No setup is needed: a reduced DrumGi
 
 ## Two pad modes
 
-- **BEAT** (default): each pad holds one beat. Press a pad to start/stop it; the beat triggers the loaded kit. Load a Standard MIDI File (`.mid` / `.midi`) from host media onto the selected pad. Pressing a pad also selects it.
+- **BEAT** (default): each pad holds one beat. Press a pad to start/stop it; the beat triggers the loaded kit. Pressing a different pad queues it until the running beat finishes its loop, then it takes over from the top. Load a Standard MIDI File (`.mid` / `.midi`) from host media onto the selected pad. Pressing a pad also selects it.
 - **DRUM**: pads, keyboard keys and incoming MIDI notes hit the kit directly. Press **F1** to switch modes.
 
 The kit has 16 General MIDI drum slots (kick, snare, rim, clap, hats, toms, crash, ride, cowbell, shaker, percussion). Its factory sounds are one trimmed hit per slot from ShittyKit 1.2; there is also a synthesised voice for any slot without a sample. Load a mono/stereo 8/16/24-bit PCM or 32-bit float `.wav` from host media onto the selected kit slot to override it, or drop a kit `.zip` / loose `.wav` in the Editor. The slot number is the **KIT SLOT** parameter; the BEAT/KIT pages browse sources and files.
@@ -19,7 +21,7 @@ The kit has 16 General MIDI drum slots (kick, snare, rim, clap, hats, toms, cras
 
 | Control | Action |
 | --- | --- |
-| Pads 1–16 | BEAT: toggle that pad's beat (starting one stops the others). DRUM: hit the kit. |
+| Pads 1–16 | BEAT: toggle that pad's beat (a different pad waits for the loop end). DRUM: hit the kit. |
 | Keys / MIDI notes | Hit the kit (GM drum map). |
 | F1 | BEAT / DRUM mode |
 | F2 | Open the selected file (kit/beat page) or restore the selected pad's factory beat |
@@ -33,7 +35,7 @@ The kit has 16 General MIDI drum slots (kick, snare, rim, clap, hats, toms, cras
 | HOME | Show what every control does |
 | PLAY / STOP | Play the selected beat / stop all |
 
-Only one beat plays at once: pressing a stopped pad stops the current beat first, and pressing the running pad stops it. ZIP loads never auto-play — after a package loads, press a pad or PLAY to hear it.
+Only one beat plays at once. Pressing a stopped pad queues it while the current beat runs to the end of its loop; the pad grid marks the one waiting with a violet frame and dim violet LED, and the SOUND page shows `NEXT: PAD n`. Press that pad again to cancel, or press the playing pad to stop immediately. F3 / PLAY and autoplay are explicit starts and cut straight to the chosen pad. ZIP loads never auto-play — after a package loads, press a pad or PLAY to hear it.
 
 **Tempo:** with **Tempo source = DAW** (the default), the host's BPM takes over whenever a DAW or MIDI clock supplies one. With **FILE**, each loaded MIDI file plays at the tempo in its own tempo meta event; factory beats and files without one use the **TEMPO** knob.
 
@@ -93,10 +95,11 @@ node tools/wasmtest.mjs build/little-drummer.wasm firmware/little-drummer/wasmte
 node tools/wasmtest.mjs build/little-drummer.wasm firmware/little-drummer/wasmtest-builtin-kit.json sdk/build/ld-builtin-kit
 node tools/wasmtest.mjs build/little-drummer.wasm firmware/little-drummer/wasmtest-zip-packages.json sdk/build/ld-zip-packages
 node tools/wasmtest.mjs build/little-drummer.wasm firmware/little-drummer/wasmtest-tempo-daw.json sdk/build/ld-tempo-daw
+node tools/wasmtest.mjs build/little-drummer.wasm firmware/little-drummer/wasmtest-queue.json sdk/build/ld-queue
 node tools/editor-upload-test.mjs build/little-drummer.wasm
 ```
 
-`wasmtest-builtin-kit.json` checks the embedded kit with no media at all: it switches to DRUM mode and strikes all 16 slots. The final 1.3.1 runs report: no-media peak `0.551`, RMS `0.0734`, hash `5cae6103`, `nan 0`, `draw_max_ms 4.02`; base `wasmtest.json` peak `0.588`, RMS `0.083`, hash `3d0350e3`, `nan 0`, `draw_max_ms 1.43`; media `wasmtest-media.json` peak `0.829`, RMS `0.0874`, hash `20c2f76b`, `nan 0`, 13 reads / 216 KB, `draw_max_ms 3.40`. `wasmtest-zip-packages.json` loads a MIDI package and a kit package from the Media folder, confirms the loads leave the pads stopped, then plays one pad at a time: peak `0.566`, RMS `0.0758`, hash `2e0b718b`, `nan 0`, 13 reads / 1846 bytes, `draw_max_ms 2.56`. `wasmtest-tempo-daw.json` checks the DAW tempo path: peak `0.538`, RMS `0.0667`, hash `d4c24cf6`, `nan 0`, `draw_max_ms 1.34`. `editor-upload-test.mjs` exercises the Editor's SDK 16 chunk protocol with a WAV kit hit, a loose MIDI beat and a quiet ZIP-derived MIDI upload: WAV `kit WAV loaded`, peak `0.554`, RMS `0.0807`, hash `4b06ee70`; MIDI `beat loaded - pad is playing`, peak `0.533`, RMS `0.1009`, hash `f09553d2`; quiet `beat loaded - press pad to play`; `nan 0` for the rendered runs. `vibe-check` passes stage 1 at 1.3.1, including no logging or storage calls in the audio path. `make_test_media.py` creates the tiny `.mid` / `.wav` files used by the media test. `make_icon.py` regenerates the 960 × 540 firmware icon. Drop `build/little-drummer.zip` onto the VIBE FM VST window to install it.
+`wasmtest-builtin-kit.json` checks the embedded kit with no media at all: it switches to DRUM mode and strikes all 16 slots. The 1.3.1 runs reported: no-media peak `0.551`, RMS `0.0734`, hash `5cae6103`, `nan 0`, `draw_max_ms 4.02`; base `wasmtest.json` peak `0.588`, RMS `0.083`, hash `3d0350e3`, `nan 0`, `draw_max_ms 1.43`; media `wasmtest-media.json` peak `0.829`, RMS `0.0874`, hash `20c2f76b`, `nan 0`, 13 reads / 216 KB, `draw_max_ms 3.40`. `wasmtest-zip-packages.json` loads a MIDI package and a kit package from the Media folder, confirms the loads leave the pads stopped, then plays one pad at a time: peak `0.566`, RMS `0.0758`, hash `2e0b718b`, `nan 0`, 13 reads / 1846 bytes, `draw_max_ms 2.56`. `wasmtest-tempo-daw.json` checks the DAW tempo path: peak `0.538`, RMS `0.0667`, hash `d4c24cf6`, `nan 0`, `draw_max_ms 1.34`. `wasmtest-queue.json` checks the new handoff: pad 2 is queued at 0.5 s while pad 1 keeps playing, takes over at 2.14 s (the loop end), a second press cancels the queue, and pressing the running pad stops it; peak `0.585`, RMS `0.0877`, `nan 0`, `draw_max_ms 0.98`. `editor-upload-test.mjs` exercises the Editor's SDK 16 chunk protocol with a WAV kit hit, a loose MIDI beat and a quiet ZIP-derived MIDI upload: WAV `kit WAV loaded`, peak `0.554`, RMS `0.0807`, hash `4b06ee70`; MIDI `beat loaded - pad is playing`, peak `0.533`, RMS `0.1009`, hash `f09553d2`; quiet `beat loaded - press pad to play`; `nan 0` for the rendered runs. `vibe-check` passes stage 1 at 1.3.2, including no logging or storage calls in the audio path. `make_test_media.py` creates the tiny `.mid` / `.wav` files used by the media test. `make_icon.py` regenerates the 960 × 540 firmware icon. Drop `build/little-drummer.zip` onto the VIBE FM VST window to install it.
 
 ## Built-in DrumGizmo kit
 
