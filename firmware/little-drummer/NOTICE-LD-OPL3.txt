@@ -1,0 +1,64 @@
+LITTLE DRUMMER third-party notices – OPL3 drum engine
+=====================================================
+
+Nuked OPL3 (YMF262 emulator), version 1.8
+Copyright (C) 2013-2020 Nuke.YKT
+Source: https://github.com/nukeykt/Nuked-OPL3
+
+Licensed under the GNU Lesser General Public License, version 2.1 or
+(at your option) any later version (LGPL-2.1-or-later). The full license
+text is included in LICENSE-Nuked-OPL3.txt in this firmware folder, copied
+verbatim from bar-fly/firmware/bar-fly/LICENSE-Nuked-OPL3.txt.
+
+Files: opl3.c, opl3.h
+
+The Nuked OPL3 copyright and license header is kept intact in both files.
+These are the already-freestanding VIBE FM port from the BAR-FLY firmware
+(bar-fly/firmware/bar-fly/), copied verbatim. The BAR-FLY port changed the
+upstream code as follows:
+
+  - Removed libc headers (stdio.h, stdlib.h, string.h, math.h); the stereo
+    extension, the only user of math.h, is left disabled.
+  - Replaced memset() in OPL3_Reset() with an explicit zeroing loop.
+  - Changed opl3.h to include <stdint.h> instead of <inttypes.h>, which pulls
+    in libc on the WASM target.
+
+LITTLE DRUMMER additions
+------------------------
+
+ld_opl3.c and ld_opl3.h are a new audio-flow-only wrapper (Copyright 2026
+keste, Apache-2.0, VIBE FM SDK). They drive one YMF262 chip with an 18-channel
+allocator keyed by the 16 kit slots, program operators with the same register
+mapping as BAR-FLY's fm.c (opl3_note_on / opl3_slot_reg / opl3_chan_reg), and
+render through OPL3_GenerateResampled only while voices or release tails are
+active. The chip stays in 18-channel melodic mode; native rhythm channels
+6-8 are not reserved. The wrapper enables the chip's global tremolo and
+vibrato bits (0xbd = 0xc0) for the hat, cymbal and shaker recipes.
+
+OPL3 instrument bank data
+-------------------------
+
+The 16 LD_FACTORY recipes in ld_opl3.c are original, hand-written OPL3
+register designs for the LITTLE DRUMMER General MIDI kit slots. No numeric
+record from a WOPL/OP2/OPLI instrument bank was copied into them. They use
+only the raw YMF262 register fields (mult, tl, ar, dr, sl, rr, wave, avekm,
+ksl, feedback, connection, key/fine offsets) whose transcription convention
+is documented in BAR-FLY's NOTICE.txt, with short percussive envelopes
+chosen for drum use.
+
+For attribution, the bank collections BAR-FLY credits as the source of that
+register-field convention are:
+
+  - denjhang/OPLSynth, https://github.com/denjhang/OPLSynth (MIT license)
+    Files: GENMIDI.wopl, GENMIDI Organ 24.wopl, GENMIDI organ18.wopl,
+    test-2.wopl
+  - DMXOPL-DMXOPL3, distributed inside OPLSynth (see its LICENSE file),
+    including GENMIDI(GS).wopl
+  - sneakernets/DMXOPL, https://github.com/sneakernets/DMXOPL
+    File: GENMIDI(XG).wopl
+
+No audio samples or bank binaries are redistributed here; the recipes are
+numeric constants in C source only.
+
+The rest of the LITTLE DRUMMER firmware remains under the license declared
+in its firmware.json (Apache-2.0).

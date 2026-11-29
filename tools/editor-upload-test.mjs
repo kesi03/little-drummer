@@ -48,6 +48,24 @@ function readOut(e) {
   return text;
 }
 
+// 2.0 posts one JSON status object.  Scan for it so an old plain-text message
+// or a concatenated waveform message can never break the regression.
+function parseStatus(text) {
+  let from = 0;
+  for (;;) {
+    const start = text.indexOf('{"page":"', from);
+    if (start < 0) return null;
+    let depth = 0, end = -1;
+    for (let i = start; i < text.length; i++) {
+      if (text[i] === '{') depth++;
+      else if (text[i] === '}' && --depth === 0) { end = i; break; }
+    }
+    if (end < 0) return null;
+    try { return JSON.parse(text.slice(start, end + 1)); }
+    catch (_) { from = end + 1; }
+  }
+}
+
 function upload(e, file, slot, kind, quiet) {
   const data = fs.readFileSync(file);
   const name = Buffer.from(file.replace(/^.*[\\/]/, '').replace(/[^A-Za-z0-9._-]/g, '_').slice(0, 40));
@@ -59,14 +77,15 @@ function upload(e, file, slot, kind, quiet) {
   }
   editor(e, Buffer.from([0x12]));
   editor(e, Buffer.from([0x20]));
-  let text = '';
-  for (let i = 0; i < 6; i++) {
+  let text = '', parsed = null;
+  for (let i = 0; i < 10; i++) {
     e.vibe_wasm_draw();
     const got = readOut(e);
     if (got) text = got;
+    parsed = parseStatus(text) || parsed;
     for (let b = 0; b < 8; b++) e.vibe_wasm_audio(block, 0);  // let the audio flow ack the swap
   }
-  return { bytes: data.length, status: text.split('\n')[0] };
+  return { bytes: data.length, status: (parsed && parsed.status) || text.split('\n')[0] };
 }
 
 function render(e, note) {

@@ -21,6 +21,11 @@
 #include "kit.h"
 #include "beats.h"
 #include "fx.h"
+#include "ld_fm.h"
+#include "ld_opl3.h"
+#include "patches.h"
+#include "seq.h"
+#include "loops.h"
 
 VIBE_PARALLEL_AUDIO
 
@@ -40,11 +45,22 @@ VIBE_PARALLEL_AUDIO
 enum {
   P_VOLUME = 0, P_PAD_MODE, P_SELECT_PAD, P_KIT_SLOT, P_TEMPO, P_SWING,
   P_HUMANIZE, P_KIT_GAIN, P_BRIGHT, P_DRIVE, P_COMP, P_REVERB, P_DELAY,
-  P_WIDTH, P_TEMPO_SYNC, P_COUNT
+  P_WIDTH, P_TEMPO_SYNC,
+  /* Permanent new ids, appended after the shipped 0..14. */
+  P_PAD_SOURCE, P_PAD_PRESET, P_LOOP_GAIN, P_LOOP_FADE, P_LOOP_RATE,
+  P_LOOP_SYNC, P_SEQ_PATTERN, P_SEQ_LANE, P_SEQ_STEP, P_SEQ_VELOCITY,
+  P_CROP_START, P_CROP_END, P_PAD_NOTE0,
+  P_COUNT = P_PAD_NOTE0 + LD_PADS
 };
 
-static const char *const MODE_CHOICES[2] = { "BEAT", "DRUM" };
+static const char *const MODE_CHOICES[3] = { "BEAT", "DRUM", "LOOP" };
 static const char *const SYNC_CHOICES[2] = { "FILE", "DAW" };
+static const char *const SOURCE_CHOICES[5] = { "SAMPLE", "SYNTH", "DX2", "DX6", "OPL3" };
+static const char *const LOOP_SYNC_CHOICES[3] = { "OFF", "BEAT", "BAR" };
+static const char *const PATCH_CHOICES[16] = {
+  "1", "2", "3", "4", "5", "6", "7", "8",
+  "9", "10", "11", "12", "13", "14", "15", "16"
+};
 static const char *const PAD_CHOICES[16] = {
   "PAD 1", "PAD 2", "PAD 3", "PAD 4", "PAD 5", "PAD 6", "PAD 7", "PAD 8",
   "PAD 9", "PAD 10", "PAD 11", "PAD 12", "PAD 13", "PAD 14", "PAD 15", "PAD 16"
@@ -52,9 +68,9 @@ static const char *const PAD_CHOICES[16] = {
 
 #define PV(i,n,mi,ma,de,u) { i,n,mi,ma,de,u,0,0 }
 #define PE(i,n,mi,ma,de,u,st,ch) { i,n,mi,ma,de,u,st,ch }
-static const vibe_param PARAMS[P_COUNT] = {
+static vibe_param PARAMS[P_COUNT] = {
   PV("volume", "Volume", 0.0f, 1.5f, 0.9f, ""),
-  PE("pad_mode", "Pads", 0.0f, 1.0f, 0.0f, "", 2, MODE_CHOICES),
+  PE("pad_mode", "Pads", 0.0f, 2.0f, 0.0f, "", 3, MODE_CHOICES),
   PE("selected_pad", "Pad", 0.0f, 15.0f, 0.0f, "", 16, PAD_CHOICES),
   PE("kit_slot", "Kit slot", 0.0f, 15.0f, 0.0f, "", 16, LD_KIT_NAME),
   PV("tempo", "Tempo", 40.0f, 240.0f, 112.0f, "BPM"),
@@ -67,45 +83,82 @@ static const vibe_param PARAMS[P_COUNT] = {
   PV("reverb", "Room", 0.0f, 1.0f, 0.22f, ""),
   PV("delay", "Echo", 0.0f, 1.0f, 0.14f, ""),
   PV("width", "Width", 0.0f, 1.0f, 0.35f, ""),
-  PE("tempo_sync", "Tempo source", 0.0f, 1.0f, 1.0f, "", 2, SYNC_CHOICES)
+  PE("tempo_sync", "Tempo source", 0.0f, 1.0f, 1.0f, "", 2, SYNC_CHOICES),
+  PE("pad_source", "Kit sound", 0.0f, 4.0f, 0.0f, "", 5, SOURCE_CHOICES),
+  PE("pad_preset", "Preset", 0.0f, 15.0f, 0.0f, "", 16, PATCH_CHOICES),
+  PV("loop_gain", "Loop level", 0.0f, 1.5f, 0.9f, ""),
+  PV("loop_fade", "Loop fade", 0.002f, 0.5f, 0.03f, "s"),
+  PV("loop_rate", "Loop rate", 0.25f, 4.0f, 1.0f, "x"),
+  PE("loop_sync", "Loop sync", 0.0f, 2.0f, 0.0f, "", 3, LOOP_SYNC_CHOICES),
+  PE("seq_pattern", "Pattern", 0.0f, 15.0f, 0.0f, "", 16, PATCH_CHOICES),
+  PE("seq_lane", "Lane", 0.0f, 15.0f, 0.0f, "", 16, LD_KIT_NAME),
+  PV("seq_step", "Step", 0.0f, 63.0f, 0.0f, ""),
+  PV("seq_velocity", "Velocity", 1.0f, 127.0f, 100.0f, ""),
+  PV("crop_start", "Crop start", 0.0f, 256000.0f, 0.0f, "f"),
+  PV("crop_end", "Crop end", 0.0f, 256000.0f, 256000.0f, "f")
 };
 
-static const char *const GROUPS[P_COUNT] = {
+/* Note-learn parameters are generated in vibe_on_init from defaults 36..51 so
+ * their permanent string ids are pad_note_1 ... pad_note_16. */
+static char note_id[LD_PADS][16], note_name[LD_PADS][16];
+static const char *note_id_p[LD_PADS], *note_name_p[LD_PADS];
+static void audio_trigger(int note, int vel, float pan);
+static void service_wave(void);
+static int scpy(char *d, const char *s, int max);
+static int scat(char *d, const char *s, int max);
+
+static const char *GROUPS[P_COUNT] = {
   "A · PADS", "A · PADS", "A · PADS", "B · KIT", "C · BEAT", "C · BEAT", "C · BEAT",
-  "B · KIT", "B · KIT", "D · FX", "D · FX", "E · SPACE", "E · SPACE", "D · FX", "C · BEAT"
+  "B · KIT", "B · KIT", "D · FX", "D · FX", "E · SPACE", "E · SPACE", "D · FX", "C · BEAT",
+  "B · KIT", "B · KIT", "F · LOOPS", "F · LOOPS", "F · LOOPS", "F · LOOPS",
+  "G · SEQ", "G · SEQ", "G · SEQ", "G · SEQ", "F · LOOPS", "F · LOOPS"
+  /* the 16 note-learn groups are filled in vibe_on_init */
 };
 
 static const vibe_card CARDS[] = {
-  { "PADS", 5, "16 beat slots · F1 switches BEAT / DRUM" },
-  { "KIT", 4, "Load WAVs from host media onto GM slots" },
+  { "PADS", 5, "16 beat / loop slots · F1 switches BEAT / DRUM / LOOP" },
+  { "KIT", 4, "Load WAVs, pick SAMPLE / SYNTH / DX2 / DX6 / OPL3 per slot" },
   { "BEAT", 7, "Load a .mid onto a pad, then press it" },
   { "FX", 6, "Tape, comp, phase, chorus, tone" },
-  { "SPACE", 6, "Room and echo" }
+  { "SPACE", 6, "Room and echo" },
+  { "LOOPS", 7, "BEAT-NICK decks, note learn, waveform crop, DAW sync" },
+  { "SEQ", 7, "16 patterns, 16 lanes, 4 bars, MIDI import / export" }
 };
 
 static const char *const HELP[] = {
-  "KEYS", "hit the drum kit", "MIDI NOTES", "hit the drum kit (GM map)",
-  "PADS", "BEAT: toggle · next pad waits for loop end · DRUM: hit kit", "F1", "BEAT / DRUM mode",
-  "F2", "clear pad / load selected file", "F3", "play selected pad",
-  "MEDIA ZIP", "stored kit / MIDI package from KIT or BEAT",
-  "F4", "stop every beat", "F5", "save state", "F6", "next page",
-  "K1-K6", "SOUND · KIT · BEAT · FX · MIX · SEQ", "E1-E4", "the four values on screen",
-  "A / B", "previous / next pad", "DATA", "choose in a list or a pad",
-  "ENTER", "open a file / toggle pad", "RETURN", "up a folder / back to SOUND",
-  "PLAY / STOP", "play selected / stop all", "HOME", "this overview"
+  "KEYS", "DRUM: hit the kit · LOOP: learned notes fire loop decks",
+  "PADS", "BEAT: toggle · DRUM: hit kit · LOOP: toggle deck, next waits for end",
+  "F1", "BEAT / DRUM / LOOP mode", "F2", "load file / in SEQ: pattern to pad",
+  "F3", "play selected / on LOOP: note learn", "F4", "stop all / on LOOP: clear deck",
+  "F5", "save state, patches and sequencer", "F6", "next page",
+  "K1-K6", "SOUND · KIT · BEAT · LOOP · FX · SEQ", "E1-E4", "the four values on screen",
+  "A / B", "previous / next pad or pattern bank", "DATA", "choose in a list, pad or step",
+  "ENTER", "open a file / toggle pad / toggle step", "RETURN", "up a folder / back to SOUND",
+  "PLAY / STOP", "play / stop the selected source", "HOME", "this overview"
 };
 
-enum { UI_SOUND, UI_KIT, UI_BEAT, UI_FX, UI_MIX, UI_SEQ, UI_N };
-static const char *const PAGE_NAME[UI_N] = { "SOUND", "KIT", "BEAT", "FX", "MIX", "SEQ" };
-static const char *const K_LABEL[UI_N] = { "SOUND", "KIT", "BEAT", "FX", "MIX", "SEQ" };
+enum { UI_SOUND, UI_KIT, UI_BEAT, UI_LOOP, UI_FX, UI_MIX, UI_SEQ, UI_N };
+#define TAB_X 6
+#define TAB_STEP 67
+#define TAB_W 63
+#define SEQ_X 8
+#define SEQ_Y 112
+#define SEQ_STEP_W 7
+#define SEQ_LANE_H 10
+static const char *const PAGE_NAME[UI_N] = {
+  "SOUND", "KIT", "BEAT", "LOOP", "FX", "MIX", "SEQ"
+};
+static const int K_PAGE[6] = { UI_SOUND, UI_KIT, UI_BEAT, UI_LOOP, UI_FX, UI_SEQ };
+static const char *const K_LABEL[6] = { "SOUND", "KIT", "BEAT", "LOOP", "FX", "SEQ" };
 static const char *const F_LABEL[6] = { "MODE", "LOAD", "PLAY", "STOP", "SAVE", "NEXT" };
 static const int PAGE_PARAM[UI_N][4] = {
   { P_VOLUME, P_PAD_MODE, P_SELECT_PAD, P_TEMPO },
-  { P_KIT_SLOT, P_KIT_GAIN, P_BRIGHT, P_VOLUME },
+  { P_KIT_SLOT, P_PAD_SOURCE, P_PAD_PRESET, P_KIT_GAIN },
   { P_SELECT_PAD, P_TEMPO, P_SWING, P_HUMANIZE },
+  { P_SELECT_PAD, P_LOOP_GAIN, P_LOOP_RATE, P_LOOP_SYNC },
   { P_DRIVE, P_COMP, P_BRIGHT, P_WIDTH },
   { P_VOLUME, P_KIT_GAIN, P_REVERB, P_DELAY },
-  { P_SELECT_PAD, P_TEMPO, P_SWING, P_TEMPO_SYNC }
+  { P_SEQ_PATTERN, P_SEQ_LANE, P_SEQ_STEP, P_SEQ_VELOCITY }
 };
 static const char *const ENC_NAME[4] = { "VALUE 1", "VALUE 2", "VALUE 3", "VALUE 4" };
 
@@ -124,9 +177,14 @@ static ld_beat beats[LD_BEAT_BUFS][LD_PADS];
 static int ui_page, help, draw_tick, status_pending;
 static int pad_flash[LD_PADS], last_hit[LD_PADS], meter_l, meter_r;
 static char beat_name[LD_PADS][44];
+static int learn_slot = -1;                  /* LOOP page: next note is assigned */
+static int loop_dec_active, loop_zip_active;  /* incremental loop decode / ZIP import */
+static int wave_ready, wave_msg_len, wave_msg_pending;
+static int8_t hw_wave[BN_WAVE_BUCKETS * 4];
+static uint8_t wave_msg[10 + BN_WAVE_BUCKETS * 4];
 
 /* ---- event queue: control -> audio ------------------------------------------------------------------ */
-enum { Q_NOTE = 1, Q_START, Q_STOP, Q_ALLSTOP, Q_TOGGLE };
+enum { Q_NOTE = 1, Q_START, Q_STOP, Q_ALLSTOP, Q_TOGGLE, Q_LOOP };
 static volatile uint8_t q_type[LD_QUEUE], q_note[LD_QUEUE], q_vel[LD_QUEUE];
 static volatile int qw, qr;
 
@@ -135,7 +193,66 @@ static void aset(volatile int *p, int v) { __atomic_store_n(p, v, __ATOMIC_RELEA
 static int scaled(float v) { return (int)(v * 1000.0f + (v >= 0 ? 0.5f : -0.5f)); }
 static float q1000(int i) { return (float)aget(&pv[i]) * 0.001f; }
 static int selpad(void) { int p = (int)q1000(P_SELECT_PAD); return p < 0 ? 0 : (p >= LD_PADS ? LD_PADS - 1 : p); }
-static int drum_mode(void) { return q1000(P_PAD_MODE) >= 0.5f; }
+static int drum_mode(void)
+{
+  int m = (int)(q1000(P_PAD_MODE) + 0.5f);
+  return m == 1;
+}
+static int loop_mode(void)
+{
+  int m = (int)(q1000(P_PAD_MODE) + 0.5f);
+  return m == 2;
+}
+static int param_i(int i) { return (int)(q1000(i) + 0.5f); }
+static int param_is_int(int p)
+{
+  return p == P_TEMPO || p == P_SELECT_PAD || p == P_KIT_SLOT ||
+         p == P_PAD_PRESET || p == P_SEQ_PATTERN || p == P_SEQ_LANE ||
+         p == P_SEQ_STEP || p == P_SEQ_VELOCITY || p == P_CROP_START ||
+         p == P_CROP_END || (p >= P_PAD_NOTE0 && p < P_COUNT);
+}
+/* Crop detents follow the loop length; notes, steps and velocities are integer. */
+static float edit_step(int p)
+{
+  int frames;
+  if (p == P_CROP_START || p == P_CROP_END) {
+    frames = bn_loop_frames(selpad());
+    if (frames > 0) {
+      float step = (float)frames / 128.0f;
+      return step < 1.0f ? 1.0f : step;
+    }
+  }
+  if (param_is_int(p) || PARAMS[p].steps > 1) return 1.0f;
+  return (PARAMS[p].max - PARAMS[p].min) / 100.0f;
+}
+static int patch_slot(void)
+{
+  int slot = ui_page == UI_KIT ? param_i(P_KIT_SLOT) :
+             ld_kit_slot_for_note(ld_kit_pad_note(selpad()));
+  if (slot < 0 || slot >= LD_PATCH_SLOTS) slot = 0;
+  return slot;
+}
+static const char *f_label(int i)
+{
+  if (ui_page == UI_LOOP && i == 2) return "LEARN";
+  if (ui_page == UI_LOOP && i == 3) return "CLEAR";
+  if (ui_page == UI_SEQ && i == 1) return "TOPAD";
+  if (ui_page == UI_SEQ && i == 2) return ld_seq_playing() ? "PAUSE" : "PLAY";
+  if (ui_page == UI_SEQ && i == 3) return "FMPAD";
+  return F_LABEL[i];
+}
+static int label_page = -1;
+static void refresh_labels(void)
+{
+  char b[8];
+  int i;
+  if (label_page == ui_page) return;
+  for (i = 0; i < 6; i++) {
+    scpy(b, f_label(i), sizeof b);
+    vibe_label(VB_F1 + i, b);
+  }
+  label_page = ui_page;
+}
 
 static void post(int type, int note, int vel)
 {
@@ -158,17 +275,20 @@ static void set_param(int i, float v, int from_host)
     v = p->min + (float)((int)((v - p->min) / span * (p->steps - 1) + 0.5f)) * span / (float)(p->steps - 1);
   }
   aset(&pv[i], scaled(v));
+  if (i == P_PAD_SOURCE || i == P_PAD_PRESET)
+    ld_patch_set_factory(patch_slot(), param_i(P_PAD_SOURCE), param_i(P_PAD_PRESET));
   if (!from_host) vibe_param_set(i, v);
+  (void)from_host;
 }
 
 /* ---- media browser / loader (control flow only) ---------------------------------------------------- */
 enum { R_IDLE, R_MIDI, R_WAV_HEADER, R_WAV_SKIP, R_WAV_DATA,
-       R_ZIP_STAT, R_ZIP_TAIL, R_ZIP_CD, R_ZIP_LOCAL, R_ZIP_MANIFEST };
-enum { LOAD_NONE, LOAD_BEAT, LOAD_KIT };
+       R_ZIP_STAT, R_ZIP_TAIL, R_ZIP_CD, R_ZIP_LOCAL, R_ZIP_MANIFEST, R_LOOP_DATA };
+enum { LOAD_NONE, LOAD_BEAT, LOAD_KIT, LOAD_LOOP };
 static char srcs[1024], cur[VIBE_MEDIA_PATH], lines[24][128], status[96], dropped_path[VIBE_MEDIA_PATH];
 static char load_name[48], rpath[VIBE_MEDIA_PATH];
 static int nsrc, nlines, sel, top, src_want, list_want, rstate, parse_wait;
-static int load_kind, load_slot, dropped_wait;
+static int load_kind, load_slot, dropped_wait, loop_is_zip;
 static uint64_t roff, wav_skip;
 static uint8_t filebuf[LD_MIDI_MAX];
 static int file_len;
@@ -179,9 +299,10 @@ static uint8_t wav_carry[16];
 /* Editor uploads (SDK 16): the custom page unpacks a ZIP and streams each WAV
  * or .mid here in <= 2048-byte chunks.  The staging buffer lives in the control
  * flow; the kit slot itself is handed over with ld_kit_sample_begin/commit. */
-#define LD_UPLOAD_MAX   (LD_SAMPLE_MAX * 4 + 8192)  /* 32-bit stereo sample + WAV headers */
+#define LD_UPLOAD_MIN   (LD_SAMPLE_MAX * 4 + 8192)  /* 32-bit stereo sample + WAV headers */
+#define LD_UPLOAD_MAX   (LD_UPLOAD_MIN > BN_UPLOAD_MAX ? LD_UPLOAD_MIN : BN_UPLOAD_MAX)
 #define LD_UPLOAD_CHUNK 2048
-enum { UP_NONE = 0, UP_KIT = 1, UP_BEAT = 2 };
+enum { UP_NONE = 0, UP_KIT = 1, UP_BEAT = 2, UP_LOOP = 3 };
 static uint8_t up_data[LD_UPLOAD_MAX];
 static int up_len, up_off, up_slot, up_kind, up_active, upload_wait, up_quiet;
 static char up_name[48];
@@ -245,6 +366,25 @@ static int has_ext(const char *p, const char *e)
   while (e[m]) m++;
   return n >= m && strcmp(p + n - m, e) == 0;
 }
+static int has_ext_i(const char *p, const char *e)
+{
+  int n = 0, m = 0, i;
+  while (p[n]) n++;
+  while (e[m]) m++;
+  if (n < m) return 0;
+  for (i = 0; i < m; i++) {
+    char a = p[n - m + i], b = e[i];
+    if (a >= 'A' && a <= 'Z') a = (char)(a + 32);
+    if (a != b) return 0;
+  }
+  return 1;
+}
+static int loop_file(const char *p)
+{
+  return has_ext_i(p, ".wav") || has_ext_i(p, ".mp3") || has_ext_i(p, ".flac") ||
+         has_ext_i(p, ".aif") || has_ext_i(p, ".aiff") ||
+         has_ext_i(p, ".rex") || has_ext_i(p, ".rex2") || has_ext_i(p, ".zip");
+}
 
 static void set_status(const char *s) { scpy(status, s, sizeof status); }
 
@@ -265,7 +405,12 @@ static void open_sel(void)
   if (sel < 0 || sel >= nlines) return;
   scpy(rpath, cur, sizeof rpath); scat(rpath, "/", sizeof rpath); scat(rpath, name_of(sel), sizeof rpath);
   if (is_dir(sel)) { scpy(cur, rpath, sizeof cur); list_want = 1; sel = top = 0; return; }
-  if (has_ext(rpath, ".mid") || has_ext(rpath, ".midi")) {
+  if (loop_mode() && loop_file(rpath)) {
+    load_kind = LOAD_LOOP; load_slot = selpad(); loop_is_zip = has_ext_i(rpath, ".zip");
+    rstate = R_LOOP_DATA; file_len = 0; roff = 0;
+    scpy(load_name, name_of(sel), sizeof load_name);
+    set_status("reading loop file");
+  } else if (has_ext(rpath, ".mid") || has_ext(rpath, ".midi")) {
     load_kind = LOAD_BEAT; load_slot = selpad(); rstate = R_MIDI; parse_wait = 0;
     file_len = 0; roff = 0; scpy(load_name, name_of(sel), sizeof load_name);
     set_status("reading MIDI beat");
@@ -884,11 +1029,43 @@ static void step_media(void)
     }
     return;
   }
+  if (rstate == R_LOOP_DATA) {
+    uint8_t *dst = bn_upload_buffer();
+    int cap = bn_upload_capacity();
+    for (k = 0; k < 3 && rstate == R_LOOP_DATA; k++) {
+      int want = cap - file_len;
+      if (want > (int)sizeof b) want = (int)sizeof b;
+      if (want <= 0) { rstate = R_IDLE; set_status("loop file too large"); break; }
+      r = vibe_media_read(rpath, roff, dst + file_len, want);
+      if (r == VIBE_MEDIA_PENDING) break;
+      if (r < 0) { rstate = R_IDLE; set_status("loop file gone"); break; }
+      if (r == 0) {
+        rstate = R_IDLE;
+        if (loop_is_zip) {
+          int n = bn_zip_begin(dst, file_len);
+          loop_zip_active = n >= 0;
+          set_status(n < 0 ? "bad loop ZIP" : "reading loop ZIP");
+        } else {
+          int n = bn_decode_begin(load_slot, load_name, dst, file_len);
+          loop_dec_active = n >= 0;
+          set_status(n < 0 ? "unsupported loop file" : "decoding loop");
+        }
+        break;
+      }
+      file_len += r; roff += (uint64_t)r;
+    }
+    return;
+  }
   if (dropped_wait) {
     char p[VIBE_MEDIA_PATH]; int pad = -1, x = -1, y = -1;
     while (vibe_media_dropped(p, sizeof p, &pad, &x, &y) > 0) {
       int slot = pad >= 0 && pad < LD_PADS ? pad : selpad();
-      if (has_ext(p, ".mid") || has_ext(p, ".midi")) {
+      if (loop_mode() && loop_file(p)) {
+        load_kind = LOAD_LOOP; load_slot = slot; loop_is_zip = has_ext_i(p, ".zip");
+        rstate = R_LOOP_DATA; file_len = 0; roff = 0; parse_wait = 0;
+        scpy(rpath, p, sizeof rpath); scpy(load_name, p, sizeof load_name);
+        set_status("dropped loop - reading");
+      } else if (has_ext(p, ".mid") || has_ext(p, ".midi")) {
         load_kind = LOAD_BEAT; load_slot = slot; rstate = R_MIDI; parse_wait = 0;
         file_len = 0; roff = 0; scpy(rpath, p, sizeof rpath);
         scpy(load_name, p, sizeof load_name);
@@ -907,6 +1084,33 @@ static void step_media(void)
       }
     }
   }
+}
+
+/* Loop decoding is spread over draws.  The source buffer (host read or Editor
+ * upload) stays put until the staged loop has been published. */
+static void loop_decode_work(void)
+{
+  int k, r;
+  if (!loop_dec_active) return;
+  for (k = 0; k < 2; k++) {
+    r = bn_decode_step();
+    if (r == 0) return;
+    loop_dec_active = 0;
+    set_status(r < 0 ? "unsupported loop file" : "loop loaded - press its pad");
+    status_pending = 1;
+    return;
+  }
+}
+
+static void loop_zip_work(void)
+{
+  int r;
+  if (!loop_zip_active) return;
+  r = bn_zip_step();
+  if (r == 0) return;
+  loop_zip_active = 0;
+  set_status(r < 0 ? "bad loop ZIP" : "loop ZIP loaded");
+  status_pending = 1;
 }
 
 /* Finish an Editor upload once the audio flow has released the target. */
@@ -934,12 +1138,27 @@ static void upload_finish(void)
     if (n < 1) { set_status("not a playable .mid"); status_pending = 1; up_active = 0; return; }
     if (!publish_beat(up_slot, &tmp, up_name, !up_quiet)) { upload_wait = 1; return; }
     status_pending = 1;
+  } else if (up_kind == UP_LOOP) {
+    int n = bn_decode_begin(up_slot, up_name, up_data, up_len);
+    loop_dec_active = n >= 0;
+    set_status(n < 0 ? "unsupported loop upload" : "decoding loop upload");
+    status_pending = 1;
   }
   up_active = 0;
 }
 
 static void work(void)
 {
+  /* Every state machine here is bounded: no media, decode or scan work in the
+   * audio flow, and no draw call does more than a couple of small steps. */
+  bn_loops_publish_step();
+  ld_patch_poll();
+  ld_patch_media_poll();
+  loop_decode_work();
+  loop_zip_work();
+  service_wave();
+  if (wave_msg_pending && vibe_editor_post(wave_msg, wave_msg_len) >= 0)
+    wave_msg_pending = 0;
   if (upload_wait) { upload_finish(); return; }
   /* Keep media work short enough for a draw call; READY events and later
    * frames continue the same read. 24 chunks in one draw made draw_max_ms
@@ -969,24 +1188,135 @@ static void store_state(void)
 static void load_state(void)
 {
   int buf[P_COUNT + 20], i, n = vibe_store_read(STATE_NAME, buf, sizeof buf);
-  if (n < (P_COUNT + 4) * (int)sizeof(int) || buf[0] != 0x4c445231) return;
-  for (i = 0; i < P_COUNT; i++) {
+  int old_count = 15;                    /* shipped 1.3.2 had parameters 0..14 */
+  if (n < (old_count + 4) * (int)sizeof(int) || buf[0] != 0x4c445231) return;
+  if (n >= (P_COUNT + 4) * (int)sizeof(int)) old_count = P_COUNT;
+  for (i = 0; i < old_count; i++) {
     int v = buf[i + 1];
     if (v >= scaled(PARAMS[i].min) && v <= scaled(PARAMS[i].max)) aset(&pv[i], v);
   }
-  ui_page = buf[P_COUNT + 1];
+  ui_page = buf[old_count + 1];
   if (ui_page < 0 || ui_page >= UI_N) ui_page = UI_SOUND;
   /* Saved playing states are ignored: the audio flow starts pad 1 on init. */
 }
 
 /* ---- actions ---------------------------------------------------------------------------------------- */
+
+/* The next note press (pad, key, MIDI or Editor pad) is an assignment. */
+static void learn_capture(int note)
+{
+  char m[96], num[12];
+  int slot;
+  if (learn_slot < 0 || note < 0 || note > 127) return;
+  slot = learn_slot;
+  learn_slot = -1;
+  set_param(P_PAD_NOTE0 + slot, (float)note, 0);
+  scpy(m, "pad ", sizeof m); scat(m, vg_itoa(slot + 1, num), sizeof m);
+  scat(m, " learned note ", sizeof m); scat(m, vg_itoa(note, num), sizeof m);
+  set_status(m);
+  status_pending = 1;
+}
+
+/* An assigned note always wins; otherwise the classic note & 15 wrapping. */
+static int note_to_pad(int note)
+{
+  int i;
+  if (note < 0 || note > 127) return -1;
+  for (i = 0; i < LD_PADS; i++)
+    if (param_i(P_PAD_NOTE0 + i) == note) return i;
+  return note & 15;
+}
+
+static void loop_toggle(int pad)
+{
+  if (pad < 0 || pad >= BN_MAX_LOOPS) return;
+  post(Q_LOOP, pad, 0);
+  pad_flash[pad] = 10;
+  status_pending = 1;
+}
+
+static void loop_clear(int pad)
+{
+  if (pad < 0 || pad >= BN_MAX_LOOPS) return;
+  bn_loop_clear(pad);
+  post(Q_LOOP, pad, 0);
+  set_status("loop deck cleared");
+  status_pending = 1;
+}
+
+static void save_all(void)
+{
+  store_state();
+  if (!ld_patch_store_save()) set_status("patch save failed");
+  if (ld_seq_store_save() < 0) set_status("sequencer save failed");
+  set_status("state, patches and patterns saved");
+  status_pending = 1;
+}
+
+static void seq_toggle(void)
+{
+  int pat = param_i(P_SEQ_PATTERN);
+  stop_all();
+  if (ld_seq_playing()) {
+    ld_seq_stop();
+    set_status("sequencer stopped");
+  } else {
+    float bpm = q1000(P_TEMPO);
+    const vibe_transport_info *t = vibe_transport();
+    if (t && t->has && t->bpm > 20.0f) bpm = t->bpm;
+    ld_seq_start(pat, bpm, q1000(P_SWING));
+    set_status("sequencer playing");
+  }
+  status_pending = 1;
+}
+
+static void seq_from_pad(void)
+{
+  int pad = selpad(), bi = aget(&active_buf[pad]), pat = param_i(P_SEQ_PATTERN);
+  char m[64], num[12];
+  if (bi < 0 || bi >= LD_BEAT_BUFS || aget(&seen_buf[pad]) != bi) {
+    set_status("wait for the pad, then import");
+  } else {
+    ld_seq_import_beat(pat, &beats[bi][pad]);
+    set_status("pad imported into pattern");
+  }
+  scpy(m, "pattern ", sizeof m); scat(m, vg_itoa(pat + 1, num), sizeof m);
+  scat(m, " - ", sizeof m); scat(m, status, sizeof m);
+  set_status(m);
+  status_pending = 1;
+}
+
+static void seq_to_pad(void)
+{
+  ld_beat tmp;
+  int pad = selpad(), pat = param_i(P_SEQ_PATTERN);
+  ld_seq_export_beat(pat, &tmp);
+  if (!publish_beat(pad, &tmp, tmp.name, 0)) {
+    set_status("wait for the pad, then export");
+  } else {
+    set_status("pattern exported to pad");
+  }
+  status_pending = 1;
+}
+
+static void seq_toggle_step(void)
+{
+  int pat = param_i(P_SEQ_PATTERN), lane = param_i(P_SEQ_LANE), step = param_i(P_SEQ_STEP);
+  int vel = ld_seq_get(pat, lane, step);
+  ld_seq_set(pat, lane, step, vel ? 0 : param_i(P_SEQ_VELOCITY));
+  status_pending = 1;
+}
+
 static void pad_action(int pad)
 {
   if (pad < 0 || pad >= LD_PADS) return;
+  if (learn_slot >= 0) { learn_capture(36 + pad); return; }
   set_param(P_SELECT_PAD, (float)pad, 0);
   if (drum_mode()) {
     post(Q_NOTE, ld_kit_pad_note(pad), 112);
     pad_flash[pad] = 10;
+  } else if (loop_mode()) {
+    loop_toggle(pad);
   } else {
     /* The audio flow owns the playing state: it stops this pad, queues the
      * pad, or starts it at once, depending on what is playing right now. */
@@ -1028,8 +1358,16 @@ static void clear_pad(int pad)
 }
 static void toggle_mode(void)
 {
-  set_param(P_PAD_MODE, drum_mode() ? 0.0f : 1.0f, 0);
-  set_status(drum_mode() ? "DRUM: pads and MIDI hit the kit" : "BEAT: pads toggle MIDI files");
+  int m = (int)(q1000(P_PAD_MODE) + 0.5f);
+  stop_all();
+  ld_seq_stop();
+  bn_loop_stop_all();
+  m = (m + 1) % 3;
+  set_param(P_PAD_MODE, (float)m, 0);
+  set_status(m == 0 ? "BEAT: pads toggle MIDI files" :
+             m == 1 ? "DRUM: pads and MIDI hit the kit" :
+                      "LOOP: pads toggle BEAT-NICK decks");
+  status_pending = 1;
 }
 static void next_page(int d)
 {
@@ -1057,7 +1395,8 @@ static void handle_editor(int n)
       if (up_len < 1 || up_len > LD_UPLOAD_MAX || nl < 1 || n < name_at + nl ||
           (up_kind == UP_KIT && up_slot >= LD_KITS) ||
           (up_kind == UP_BEAT && up_slot >= LD_PADS) ||
-          (up_kind != UP_KIT && up_kind != UP_BEAT)) {
+          (up_kind == UP_LOOP && up_slot >= BN_MAX_LOOPS) ||
+          (up_kind != UP_KIT && up_kind != UP_BEAT && up_kind != UP_LOOP)) {
         up_active = 0; set_status("bad upload header"); return;
       }
       if (nl > (int)sizeof up_name - 1) nl = (int)sizeof up_name - 1;
@@ -1096,14 +1435,107 @@ static void handle_editor(int n)
       up_active = 0; upload_wait = 0; set_status("upload cancelled");
       break;
     case 0x20: status_pending = 1; break;
-    case 0x21: store_state(); break;
-    case 0x22: stop_all(); break;
-    case 0x23: stop_all(); break;
+    case 0x21: save_all(); break;
+    case 0x22:
+    case 0x23: stop_all(); ld_seq_stop(); bn_loop_stop_all(); break;
     case 0x60: toggle_mode(); break;
     case 0x61: next_page(1); break;
     case 0x62: next_page(-1); break;
-    case 0x63: ui_page = UI_KIT; break;
-    case 0x64: ui_page = UI_BEAT; break;
+    case 0x63: ui_page = UI_KIT; refresh_labels(); break;
+    case 0x64: ui_page = UI_BEAT; refresh_labels(); break;
+    case 0x65: ui_page = UI_LOOP; refresh_labels(); break;
+    case 0x66: ui_page = UI_SEQ; refresh_labels(); break;
+
+    /* Patch bank: pick a source and factory preset for one kit slot. */
+    case 0x70: {
+      int slot = b[1] & 15, src = b[2], preset = b[3];
+      if (src < 0 || src >= LD_SRC_N) src = LD_SRC_SAMPLE;
+      if (preset < 0 || preset > 15) preset = 0;
+      aset(&pv[P_PAD_SOURCE], scaled(src));
+      aset(&pv[P_PAD_PRESET], scaled(preset));
+      vibe_param_set(P_PAD_SOURCE, (float)src);
+      vibe_param_set(P_PAD_PRESET, (float)preset);
+      ld_patch_set_factory(slot, src, preset);
+      set_status("kit sound changed");
+      status_pending = 1;
+      break;
+    }
+    case 0x71: {
+      int mode = n > 1 ? b[1] : 1;
+      if (mode == 2) { ld_patch_media_export(); set_status("exporting patches.ldp"); }
+      else if (mode == 3) { ld_patch_media_reload(); set_status("scanning for patches.ldp"); }
+      else { ld_patch_store_save(); set_status("patches saved"); }
+      status_pending = 1;
+      break;
+    }
+
+    /* BEAT-NICK loop editor helpers. */
+    case 0x72: loop_clear(b[1] & 15); break;
+    case 0x73: {
+      int slot = b[1];
+      if (slot >= BN_MAX_LOOPS) { learn_slot = -1; set_status("note learn cancelled"); }
+      else { learn_slot = slot; set_status("learn: play a note for the pad"); }
+      status_pending = 1;
+      break;
+    }
+    case 0x74: {
+      int slot = b[1] & 15;
+      bn_wave_cancel();
+      wave_ready = 0;
+      if (bn_wave_begin(slot) < 0) set_status("no published loop to edit");
+      else set_status("scanning waveform");
+      status_pending = 1;
+      break;
+    }
+    case 0x75: {
+      int slot = b[1] & 15, start = (int)wav_le32(b + 2), end = (int)wav_le32(b + 6);
+      int frames = bn_loop_crop(slot, start, end);
+      if (frames < 0) set_status("bad crop range");
+      else {
+        bn_wave_cancel(); wave_ready = 0;
+        set_param(P_CROP_START, 0.0f, 0);
+        set_param(P_CROP_END, (float)frames, 0);
+        set_status("loop cropped");
+      }
+      status_pending = 1;
+      break;
+    }
+    case 0x76: loop_toggle(b[1] & 15); break;
+
+    /* Sequencer import / export / clear / play. */
+    case 0x77: {
+      int op = b[1], pat = b[2] & 15;
+      set_param(P_SEQ_PATTERN, (float)pat, 0);
+      if (op == 1) seq_from_pad();
+      else if (op == 2) seq_to_pad();
+      else if (op == 3) { ld_seq_clear(pat); set_status("pattern cleared"); status_pending = 1; }
+      else seq_toggle();
+      break;
+    }
+    case 0x78: {                       /* [0x78][pattern][lane][step][velocity] */
+      if (n >= 5) {
+        int pat = b[1] & 15, lane = b[2] & 15, step = b[3] & 63;
+        ld_seq_set(pat, lane, step, b[4]);
+        set_param(P_SEQ_PATTERN, (float)pat, 0);
+        set_param(P_SEQ_LANE, (float)lane, 0);
+        set_param(P_SEQ_STEP, (float)step, 0);
+      }
+      break;
+    }
+    case 0x79: {                       /* [0x79][pattern][name...] */
+      if (n >= 3) {
+        int pat = b[1] & 15, i, len = n - 2;
+        if (len > LD_SEQ_NAME_LEN - 1) len = LD_SEQ_NAME_LEN - 1;
+        for (i = 0; i < len; i++) {
+          char c = (char)b[2 + i];
+          if (c < 32 || c > 126) c = ' ';
+          ld_seq_name[pat][i] = c;
+        }
+        ld_seq_name[pat][len] = 0;
+        set_param(P_SEQ_PATTERN, (float)pat, 0);
+      }
+      break;
+    }
     default:
       if (b[0] >= 0x30 && b[0] < 0x40) pad_action(b[0] - 0x30);
       else if (b[0] >= 0x40 && b[0] < 0x50) set_param(P_SELECT_PAD, (float)(b[0] - 0x40), 0);
@@ -1112,27 +1544,187 @@ static void handle_editor(int n)
   }
 }
 
-static void build_status(char *out, int max)
+/* ---- editor status: JSON, control flow only -------------------------------------------------------- */
+static char js[16384];
+static int js_len;
+
+static void j_raw(const char *s)
 {
-  int i, n = 0;
-  const char *m = drum_mode() ? "DRUM" : "BEAT";
-  n += scpy(out, "LITTLE DRUMMER ", max);
-  n += scat(out, m, max); n += scat(out, " | KIT ", max);
-  n += scat(out, LD_KIT_NAME[(int)q1000(P_KIT_SLOT) & 15], max);
-  n += scat(out, " | ", max); n += scat(out, status, max);
-  for (i = 0; i < LD_PADS; i++) {
-    char t[80], num[12];
-    scpy(t, "\nP", sizeof t); scat(t, vg_itoa(i + 1, num), sizeof t);
-    scat(t, " ", sizeof t); scat(t, beat_name[i], sizeof t);
-    scat(t, aget(&pad_run[i]) ? " PLAY" : (aget(&pad_queued) == i ? " NEXT" : " STOP"), sizeof t);
-    scat(t, " ", sizeof t); scat(t, vg_itoa(aget(&pad_pos[i]) / 10, num), sizeof t);
-    scat(t, "%", sizeof t);
-    if (n + (int)strlen(t) >= max) break;
-    scat(out, t, max); n = (int)strlen(out);
+  int i;
+  if (!s) return;
+  for (i = 0; s[i] && js_len < (int)sizeof js - 2; i++) js[js_len++] = s[i];
+  js[js_len] = 0;
+}
+
+static void j_str(const char *s)
+{
+  int i;
+  j_raw("\"");
+  if (!s) s = "";
+  for (i = 0; s[i] && js_len < (int)sizeof js - 2; i++) {
+    char c = s[i];
+    if (c == '"' || c == '\\' || (unsigned char)c < 32) c = '_';
+    js[js_len++] = c;
   }
+  if (js_len < (int)sizeof js - 2) js[js_len++] = '"';
+  js[js_len] = 0;
+}
+
+/* The SDK Editor outbox is 4096 bytes: keep names short in status messages. */
+static void j_strn(const char *s, int max)
+{
+  int i;
+  j_raw("\"");
+  if (!s) s = "";
+  for (i = 0; s[i] && i < max && js_len < (int)sizeof js - 2; i++) {
+    char c = s[i];
+    if (c == '"' || c == '\\' || (unsigned char)c < 32) c = '_';
+    js[js_len++] = c;
+  }
+  if (js_len < (int)sizeof js - 2) js[js_len++] = '"';
+  js[js_len] = 0;
+}
+
+static void j_num(int v)
+{
+  char t[24];
+  j_raw(vg_itoa(v, t));
+}
+
+static void j_flt(float v)
+{
+  char t[24];
+  if (v != v) v = 0.0f;
+  j_raw(vg_ftoa(v, 2, t));
+}
+
+static void build_status(void)
+{
+  int i, lane, step, q, pat = param_i(P_SEQ_PATTERN) & 15;
+  js_len = 0; js[0] = 0;
+  j_raw("{\"page\":");
+  j_str(PAGE_NAME[ui_page]);
+  j_raw(",\"mode\":");
+  j_str(loop_mode() ? "LOOP" : drum_mode() ? "DRUM" : "BEAT");
+  j_raw(",\"pad\":"); j_num(selpad() + 1);
+  j_raw(",\"slot\":"); j_num(patch_slot() + 1);
+  j_raw(",\"source\":"); j_num(param_i(P_PAD_SOURCE));
+  j_raw(",\"preset\":"); j_num(param_i(P_PAD_PRESET));
+  j_raw(",\"status\":"); j_strn(status, 64);
+  j_raw(",\"learn\":"); j_num(learn_slot >= 0 ? learn_slot + 1 : 0);
+  q = bn_loop_queued();
+  j_raw(",\"queued\":"); j_num(q >= 0 ? q + 1 : 0);
+  j_raw(",\"loader\":"); j_strn(status, 64);
+  j_raw(",\"beats\":[");
+  for (i = 0; i < LD_PADS; i++) {
+    if (i) j_raw(",");
+    j_strn(beat_name[i], 22);
+  }
+  j_raw("],\"positions\":[");
+  for (i = 0; i < LD_PADS; i++) {
+    if (i) j_raw(",");
+    j_num(aget(&pad_pos[i]) / 10);
+  }
+  j_raw("],\"playing\":[");
+  for (i = 0; i < LD_PADS; i++) {
+    if (i) j_raw(",");
+    j_num(aget(&pad_run[i]));
+  }
+  j_raw("],\"patches\":[");
+  for (i = 0; i < LD_PATCH_SLOTS; i++) {
+    if (i) j_raw(",");
+    j_raw("["); j_num(g_ld_patches[i].src);
+    j_raw(","); j_num(g_ld_patches[i].preset);
+    j_raw(","); j_strn(g_ld_patches[i].name, 18); j_raw("]");
+  }
+  j_raw("],\"loops\":[");
+  for (i = 0; i < BN_MAX_LOOPS; i++) {
+    if (i) j_raw(",");
+    j_raw("["); j_strn(bn_loop_name(i), 22); j_raw(",");
+    j_num(bn_loop_valid(i)); j_raw(",");
+    j_num(bn_loop_frames(i)); j_raw(",");
+    j_num(bn_loop_rate(i)); j_raw(",");
+    j_num(bn_loop_playing(i)); j_raw(",");
+    j_num(param_i(P_PAD_NOTE0 + i)); j_raw("]");
+  }
+  j_raw("],\"crop\":["); j_num(param_i(P_CROP_START));
+  j_raw(","); j_num(param_i(P_CROP_END)); j_raw("]");
+
+  j_raw(",\"seq\":{\"pattern\":"); j_num(pat + 1);
+  j_raw(",\"name\":"); j_strn(ld_seq_name[pat], 15);
+  j_raw(",\"playing\":"); j_num(ld_seq_playing());
+  j_raw(",\"position\":"); j_num(ld_seq_position());
+  j_raw(",\"lane\":"); j_num(param_i(P_SEQ_LANE) + 1);
+  j_raw(",\"step\":"); j_num(param_i(P_SEQ_STEP) + 1);
+  j_raw(",\"velocity\":"); j_num(param_i(P_SEQ_VELOCITY));
+  /* One ASCII bit per 16th: 1024 bytes instead of a 4 KB number array. */
+  j_raw(",\"steps\":\"");
+  for (lane = 0; lane < LD_SEQ_LANES; lane++)
+    for (step = 0; step < LD_SEQ_STEPS; step++)
+      j_raw(ld_seq_get(pat, lane, step) ? "1" : "0");
+  j_raw("\"}");
+  j_raw(",\"meter\":["); j_flt((float)aget(&meter_l) * 0.001f);
+  j_raw(","); j_flt((float)aget(&meter_r) * 0.001f); j_raw("]}");
+}
+
+/* One compact waveform message is posted from the control flow, never audio. */
+static void service_wave(void)
+{
+  const int8_t *data;
+  int i, slot, frames, rate, r;
+  r = bn_wave_step();
+  if (r < 0) { wave_ready = 0; return; }
+  if (r != 1) return;
+  slot = bn_wave_slot();
+  frames = bn_wave_frames();
+  rate = bn_wave_rate();
+  data = bn_wave_data();
+  if (!data) return;
+  for (i = 0; i < BN_WAVE_BUCKETS * 4; i++) hw_wave[i] = data[i];
+  wave_ready = 1;
+  wave_msg[0] = 0x57;
+  wave_msg[1] = (uint8_t)(slot & 15);
+  for (i = 0; i < 4; i++) {
+    wave_msg[2 + i] = (uint8_t)((uint32_t)frames >> (i * 8));
+    wave_msg[6 + i] = (uint8_t)((uint32_t)rate >> (i * 8));
+  }
+  for (i = 0; i < BN_WAVE_BUCKETS * 4; i++)
+    wave_msg[10 + i] = (uint8_t)data[i];
+  wave_msg_len = 10 + BN_WAVE_BUCKETS * 4;
+  wave_msg_pending = 1;
+  if (vibe_editor_post(wave_msg, wave_msg_len) >= 0) wave_msg_pending = 0;
 }
 
 /* ---- events ----------------------------------------------------------------------------------------- */
+static void handle_f_key(int k)
+{
+  switch (k) {
+    case 0: toggle_mode(); break;
+    case 1:
+      if (ui_page == UI_KIT || ui_page == UI_BEAT || ui_page == UI_LOOP) open_sel();
+      else if (ui_page == UI_SEQ) seq_to_pad();
+      else clear_pad(selpad());
+      break;
+    case 2:
+      if (ui_page == UI_LOOP) {
+        if (learn_slot >= 0) { learn_slot = -1; set_status("note learn cancelled"); }
+        else { learn_slot = selpad(); set_status("play a note to learn this pad"); }
+        status_pending = 1;
+      } else if (ui_page == UI_SEQ) seq_toggle();
+      else if (drum_mode()) post(Q_NOTE, ld_kit_pad_note(selpad()), 112);
+      else start_pad(selpad());
+      break;
+    case 3:
+      if (ui_page == UI_LOOP) loop_clear(selpad());
+      else if (ui_page == UI_SEQ) seq_from_pad();
+      else stop_all();
+      break;
+    case 4: save_all(); break;
+    case 5: next_page(1); refresh_labels(); break;
+    default: break;
+  }
+}
+
 void vibe_on_event(const vibe_event *e)
 {
   int id = -1, r = vf_event(e, &id);
@@ -1141,6 +1733,7 @@ void vibe_on_event(const vibe_event *e)
     if (id - 200 < nlines) { sel = id - 200; top = sel; }
     return;
   }
+  if (r == VF_PRESS && id >= VB_F1 && id <= VB_F6) { handle_f_key(id - VB_F1); return; }
   if (r == VF_CHANGED) return;
   if (r != VF_NO) return;
 
@@ -1151,17 +1744,27 @@ void vibe_on_event(const vibe_event *e)
       else if (e->id == VIBE_MEDIA_EV_DROPPED) { dropped_wait = 1; work(); }
       return;
     case VIBE_EV_NOTE:
-      if (e->down) post(Q_NOTE, e->id, (int)(e->value * 127.0f));
+      if (!e->down) return;
+      if (learn_slot >= 0) { learn_capture((int)e->id); return; }
+      if (loop_mode()) { loop_toggle(note_to_pad((int)e->id)); return; }
+      post(Q_NOTE, e->id, (int)(e->value * 127.0f));
       return;
     case VIBE_EV_MIDI:
-      if ((e->midi[0] & 0xf0) == 0x90 && e->midi[2] > 0)
+      if ((e->midi[0] & 0xf0) == 0x90 && e->midi[2] > 0) {
+        if (learn_slot >= 0) { learn_capture(e->midi[1]); return; }
+        if (loop_mode()) { loop_toggle(note_to_pad(e->midi[1])); return; }
         post(Q_NOTE, e->midi[1], e->midi[2]);
+      }
       return;
     case VIBE_EV_PAD:
-      if (e->down) { pad_action(e->id); vibe_led_pad(e->id, C_ACC, 1.0f); }
+      if (e->down) {
+        if (ui_page == UI_SEQ) seq_toggle_step();
+        else pad_action(e->id);
+        vibe_led_pad(e->id, C_ACC, 1.0f);
+      }
       return;
     case VIBE_EV_SAVE:
-      store_state(); return;
+      save_all(); return;
     case VIBE_EV_EDITOR_DATA:
       handle_editor((int)e->value); return;
     case VIBE_EV_PARAM:
@@ -1171,11 +1774,11 @@ void vibe_on_event(const vibe_event *e)
       if (e->id != VIBE_TOUCH_DOWN || help) return;
       if (y >= 41 && y < 68) {
         for (i = 0; i < UI_N; i++) {
-          int tx = 8 + i * 78;
-          if (x >= tx && x < tx + 74) { ui_page = i; return; }
+          int tx = TAB_X + i * TAB_STEP;
+          if (x >= tx && x < tx + TAB_W) { ui_page = i; refresh_labels(); return; }
         }
       }
-      if (ui_page == UI_SOUND && y >= 116 && y < 268) {
+      if ((ui_page == UI_SOUND || ui_page == UI_LOOP) && y >= 116 && y < 268) {
         int col = (x - 8) / 116, row = (y - 116) / 38;
         if (col >= 0 && col < 4 && row >= 0 && row < 4) {
           int p = row * 4 + col, px = 8 + col * 116;
@@ -1187,12 +1790,21 @@ void vibe_on_event(const vibe_event *e)
         i = (y - 132) / 22;
         if (i >= 0 && i < nlines) { sel = i; top = sel; }
       }
+      if (ui_page == UI_SEQ && x >= SEQ_X && x < SEQ_X + LD_SEQ_STEPS * SEQ_STEP_W &&
+          y >= SEQ_Y && y < SEQ_Y + LD_SEQ_LANES * SEQ_LANE_H) {
+        int lane = (y - SEQ_Y) / SEQ_LANE_H, step = (x - SEQ_X) / SEQ_STEP_W;
+        int pat = param_i(P_SEQ_PATTERN), vel = ld_seq_get(pat, lane, step);
+        ld_seq_set(pat, lane, step, vel ? 0 : param_i(P_SEQ_VELOCITY));
+        set_param(P_SEQ_LANE, (float)lane, 0);
+        set_param(P_SEQ_STEP, (float)step, 0);
+        status_pending = 1;
+      }
       return;
     }
     case VIBE_EV_ENCODER:
       if (e->id >= VE_1 && e->id <= VE_4) {
         int p = PAGE_PARAM[ui_page][e->id - VE_1];
-        set_param(p, q1000(p) + e->value * (p == P_TEMPO ? 1.0f : 0.02f), 0);
+        set_param(p, q1000(p) + e->value * edit_step(p), 0);
       } else if (e->id == VE_DATA) {
         if (ui_page == UI_KIT || ui_page == UI_BEAT) {
           sel += e->value > 0 ? 1 : -1;
@@ -1219,29 +1831,16 @@ void vibe_on_event(const vibe_event *e)
       if (e->id == VB_RETURN) {
         if (help) help = 0;
         else if ((ui_page == UI_KIT || ui_page == UI_BEAT) && cur[0]) up();
-        else ui_page = UI_SOUND;
+        else { ui_page = UI_SOUND; refresh_labels(); }
         return;
       }
-      if (e->id >= VB_K1 && e->id <= VB_K6) { ui_page = e->id - VB_K1; return; }
-      if (e->id >= VB_F1 && e->id <= VB_F6) {
-        switch (e->id - VB_F1) {
-          case 0: toggle_mode(); break;
-          case 1:
-            if (ui_page == UI_KIT || ui_page == UI_BEAT) open_sel();
-            else clear_pad(selpad());
-            break;
-          case 2:
-            if (drum_mode()) post(Q_NOTE, ld_kit_pad_note(selpad()), 112);
-            else start_pad(selpad());
-            break;
-          case 3: stop_all(); break;
-          case 4: store_state(); break;
-          case 5: next_page(1); break;
-        }
-        return;
+      if (e->id >= VB_K1 && e->id <= VB_K6) {
+        ui_page = K_PAGE[e->id - VB_K1]; refresh_labels(); return;
       }
+      if (e->id >= VB_F1 && e->id <= VB_F6) { handle_f_key(e->id - VB_F1); return; }
       if (e->id == VB_ENTER || e->id == VB_DATA_PUSH) {
-        if (ui_page == UI_KIT || ui_page == UI_BEAT) open_sel();
+        if (ui_page == UI_KIT || ui_page == UI_BEAT || ui_page == UI_LOOP) open_sel();
+        else if (ui_page == UI_SEQ) seq_toggle_step();
         else pad_action(selpad());
         return;
       }
@@ -1252,8 +1851,8 @@ void vibe_on_event(const vibe_event *e)
       }
       if (e->id == VB_STOP) { stop_all(); return; }
       if (e->id == VB_REC) { pad_action(selpad()); return; }
-      if (e->id == VB_LEFT) { next_page(-1); return; }
-      if (e->id == VB_RIGHT) { next_page(1); return; }
+      if (e->id == VB_LEFT) { next_page(-1); refresh_labels(); return; }
+      if (e->id == VB_RIGHT) { next_page(1); refresh_labels(); return; }
       if (e->id == VB_MENU) { toggle_help(); return; }
       return;
     default: return;
@@ -1293,6 +1892,24 @@ static void audio_stop_all(void)
   aset(&pad_queued, -1);
 }
 
+/* One trigger path for keys, MIDI, pads, beats and the sequencer.  The bank
+ * pointer comes from the audio-side snapshot; no control-flow value is read
+ * here except the atomic parameter cache. */
+static void audio_trigger(int note, int vel, float pan)
+{
+  const ld_slot_patch *bank = ld_patch_audio_bank();
+  const ld_slot_patch *p;
+  int slot;
+  if (!bank) { ld_kit_trigger(note, vel, pan); return; }
+  slot = ld_kit_slot_for_note(note);
+  if (slot < 0 || slot >= LD_PATCH_SLOTS) { ld_kit_trigger(note, vel, pan); return; }
+  p = &bank[slot];
+  if (p->src == LD_SRC_DX2) ld_fm_trigger(slot, note, vel, 0, &p->dx2);
+  else if (p->src == LD_SRC_DX6) ld_fm_trigger(slot, note, vel, 1, &p->dx6);
+  else if (p->src == LD_SRC_OPL3) ld_opl_trigger(slot, note, vel, &p->opl);
+  else ld_kit_trigger(note, vel, pan);   /* SAMPLE and SYNTH use the kit */
+}
+
 /* BEAT-NICK handoff: pressing the playing pad stops it now; pressing another
  * pad queues it until the running beat reaches its loop end; pressing the
  * queued pad again cancels the queue. */
@@ -1309,17 +1926,29 @@ static void audio_toggle(int pad)
 
 void vibe_on_audio(const float *in, float *l, float *r, int frames)
 {
+  static float fm_l[VIBE_MAX_BLOCK], fm_r[VIBE_MAX_BLOCK];
+  static float op_l[VIBE_MAX_BLOCK], op_r[VIBE_MAX_BLOCK];
+  static float loop_bus[BN_MAX_LOOPS][VIBE_MAX_BLOCK][2];
   ld_kit_ctrl kc;
   ld_fx_ctrl fc;
-  float vol, fallback_bpm;
+  bn_loop_ctrl lc;
+  float vol, fallback_bpm, loop_gain;
   const vibe_transport_info *tr;
-  int follow_daw, i, head;
+  static int last_transport_playing;
+  int follow_daw, i, head, s, transport_playing;
   (void)in;
+  if (frames > VIBE_MAX_BLOCK) frames = VIBE_MAX_BLOCK;
+  if (frames < 0) frames = 0;
+  ld_patch_audio_ack();
   fc.drive = q1000(P_DRIVE); fc.comp = q1000(P_COMP);
   fc.low = 0.35f; fc.high = q1000(P_BRIGHT); fc.space = q1000(P_REVERB);
   fc.delay = q1000(P_DELAY); fc.width = q1000(P_WIDTH); fc.master = q1000(P_VOLUME);
   kc.gain = q1000(P_KIT_GAIN); kc.tone = q1000(P_BRIGHT);
   kc.decay = 0.5f; kc.humanize = q1000(P_HUMANIZE);
+  lc.gain = 1.0f; lc.fade = q1000(P_LOOP_FADE);
+  lc.sync = param_i(P_LOOP_SYNC);
+  for (s = 0; s < BN_MAX_LOOPS; s++) lc.rate[s] = q1000(P_LOOP_RATE);
+  loop_gain = q1000(P_LOOP_GAIN);
   vol = 0.55f + 0.55f * q1000(P_VOLUME);
   fallback_bpm = q1000(P_TEMPO);
   tr = vibe_transport();
@@ -1329,12 +1958,21 @@ void vibe_on_audio(const float *in, float *l, float *r, int frames)
   head = qw;
   for (; qr != head; qr = (qr + 1) % LD_QUEUE) {
     int t = q_type[qr], note = q_note[qr], vel = q_vel[qr];
-    if (t == Q_NOTE) ld_kit_trigger(note, vel, ((note % 5) - 2) * 0.22f);
+    if (t == Q_NOTE) audio_trigger(note, vel, ((note % 5) - 2) * 0.22f);
     else if (t == Q_START) audio_start(note & 15);
     else if (t == Q_STOP) audio_stop(note & 15);
     else if (t == Q_ALLSTOP) audio_stop_all();
     else if (t == Q_TOGGLE) audio_toggle(note & 15);
+    else if (t == Q_LOOP) bn_loop_toggle(note & 15);
   }
+
+  ld_seq_render(frames);
+
+  /* DAW/MIDI-clock START only restarts a deck on the rising edge. */
+  transport_playing = loop_mode() && tr && tr->has && tr->playing && tr->bpm > 20.0f ? 1 : 0;
+  if (transport_playing && !last_transport_playing && lc.sync)
+    bn_loop_transport_start(selpad() & 15);
+  last_transport_playing = transport_playing;
 
   for (i = 0; i < LD_PADS; i++) {
     int bi, count, tpq, step, notei, first, wrapped;
@@ -1383,7 +2021,7 @@ void vibe_on_audio(const float *in, float *l, float *r, int frames)
         h = ((i * 71 + n->note * 37 + n->tick * 13) % 17) - 8;
         vel = (int)(vel * (1.0f + human * 0.055f * (float)h));
         if (vel < 1) vel = 1; if (vel > 127) vel = 127;
-        ld_kit_trigger(n->note, vel, ((n->note % 5) - 2) * 0.20f);
+        audio_trigger(n->note, vel, ((n->note % 5) - 2) * 0.20f);
         aset(&pad_hit[i], vel);
       }
     }
@@ -1395,6 +2033,20 @@ void vibe_on_audio(const float *in, float *l, float *r, int frames)
   }
 
   ld_kit_render(l, r, frames, &kc);
+  ld_fm_render(fm_l, fm_r, frames);
+  ld_opl_render(op_l, op_r, frames);
+  bn_loops_render(loop_bus, frames, &lc);
+
+  for (i = 0; i < frames; i++) {
+    float a = l[i], b = r[i];
+    a += fm_l[i] + op_l[i];
+    b += fm_r[i] + op_r[i];
+    for (s = 0; s < BN_MAX_LOOPS; s++) {
+      a += loop_bus[s][i][0] * loop_gain;
+      b += loop_bus[s][i][1] * loop_gain;
+    }
+    l[i] = a; r[i] = b;
+  }
   for (i = 0; i < frames; i++) { l[i] *= vol; r[i] *= vol; }
   ld_fx_process(l, r, frames, &fc);
   {
@@ -1429,10 +2081,10 @@ static void draw_tabs(void)
 {
   int i;
   for (i = 0; i < UI_N; i++) {
-    int x = 8 + i * 78;
+    int x = TAB_X + i * TAB_STEP;
     int on = ui_page == i;
-    vg_round(x, 41, 74, 26, 5, on ? C_ACC : C_PANEL2);
-    vg_text(PAGE_NAME[i], x + 37, 46, VG_BOLD, on ? C_BG : C_MUTED, VG_CENTER);
+    vg_round(x, 41, TAB_W, 26, 4, on ? C_ACC : C_PANEL2);
+    vg_text(PAGE_NAME[i], x + TAB_W / 2, 46, VG_SMALL, on ? C_BG : C_MUTED, VG_CENTER);
   }
 }
 
@@ -1461,20 +2113,23 @@ static void draw_pad_grid(void)
     C_ACC, C_GOLD, C_BLUE, C_VIOLET, C_AVO, C_BLUE, C_BLUE, C_VIOLET,
     C_VIOLET, C_GOLD, C_GOLD, C_RED, C_ACC, C_ACC, C_GOLD, C_AVO
   };
-  int p, queued = aget(&pad_queued);
+  int p, queued = loop_mode() ? bn_loop_queued() : aget(&pad_queued);
   for (p = 0; p < LD_PADS; p++) {
     int col = p & 3, row = p >> 2, x = 8 + col * 116, y = 116 + row * 38;
-    int run = aget(&pad_run[p]), next = queued == p, hit = pad_flash[p], sel = selpad() == p;
+    int run = loop_mode() ? bn_loop_playing(p) : aget(&pad_run[p]);
+    int next = queued == p, hit = pad_flash[p], sel = selpad() == p;
     uint32_t c = PAD_COL[p];
     char t[24], n[12];
     vg_round(x, y, 112, 36, 5, hit > 4 ? c : (run || next) ? C_PANEL2 : C_PANEL);
     vg_frame(x, y, 112, 36, (sel || next) ? 2 : 1,
              sel ? C_CREAM : next ? C_VIOLET : (run ? c : 0x3A2B48));
-    scpy(t, drum_mode() ? LD_KIT_NAME[ld_kit_slot_for_note(ld_kit_pad_note(p))] : beat_name[p], sizeof t);
+    if (loop_mode()) scpy(t, bn_loop_name(p), sizeof t);
+    else if (drum_mode()) scpy(t, LD_KIT_NAME[ld_kit_slot_for_note(ld_kit_pad_note(p))], sizeof t);
+    else scpy(t, beat_name[p], sizeof t);
     vg_text(t, x + 6, y + 3, VG_SMALL, hit > 2 ? C_CREAM : C_CREAM, VG_LEFT);
     scpy(t, "P", 24); scat(t, vg_itoa(p + 1, n), 24);
     vg_text(t, x + 106, y + 3, VG_SMALL, run ? c : next ? C_VIOLET : C_MUTED, VG_RIGHT);
-    if (!drum_mode()) {
+    if (!drum_mode() && !loop_mode()) {
       int pos = aget(&pad_pos[p]);
       vg_rect(x + 6, y + 25, (int)(100 * pos / 1000), 4, next ? C_VIOLET : c);
     } else {
@@ -1487,6 +2142,8 @@ static void draw_pad_grid(void)
     scpy(t, "NEXT: PAD ", sizeof t); scat(t, vg_itoa(queued + 1, n), sizeof t);
     scat(t, " - waits for loop end", sizeof t);
     vg_text(t, 240, 274, VG_SMALL, C_VIOLET, VG_CENTER);
+  } else if (loop_mode()) {
+    vg_text("LOOP: pads toggle decks - F3 learns a note", 240, 274, VG_SMALL, C_MUTED, VG_CENTER);
   } else {
     vg_text(drum_mode() ? "DRUM: pads / keys / MIDI hit the kit" : "BEAT: press a pad to toggle its MIDI file",
             240, 274, VG_SMALL, C_MUTED, VG_CENTER);
@@ -1501,7 +2158,9 @@ static void draw_browser(void)
   pathlen = (int)strlen(t);
   while (pathlen > 54) { t[53] = '.'; t[54] = 0; pathlen = 54; }
   vg_text(t, 10, 112, VG_SMALL, C_BLUE, VG_LEFT);
-  vg_text(ui_page == UI_KIT ? "WAV -> kit slot" : ".mid -> pad", 470, 112, VG_SMALL, C_MUTED, VG_RIGHT);
+  vg_text(ui_page == UI_KIT ? "WAV -> kit slot" :
+          ui_page == UI_LOOP ? "audio / ZIP -> deck" : ".mid -> pad",
+          470, 112, VG_SMALL, C_MUTED, VG_RIGHT);
   if (sel < top) top = sel;
   if (sel >= top + 6) top = sel - 5;
   for (i = top; i < nlines && i < top + 6; i++) {
@@ -1563,32 +2222,61 @@ static void draw_knob_page(void)
   (void)n;
 }
 
+static void draw_loop(void)
+{
+  int i, x;
+  char t[48], n[12];
+  draw_pad_grid();
+  vg_rect(8, 108, 464, 7, C_PANEL);
+  if (wave_ready) {
+    for (i = 0; i < BN_WAVE_BUCKETS; i++) {
+      int lo = hw_wave[i * 4], hi = hw_wave[i * 4 + 1];
+      int y0, y1;
+      if (hw_wave[i * 4 + 2] < lo) lo = hw_wave[i * 4 + 2];
+      if (hw_wave[i * 4 + 3] > hi) hi = hw_wave[i * 4 + 3];
+      y0 = 111 - (hi * 3); y1 = 111 - (lo * 3);
+      if (y0 < 108) y0 = 108;
+      if (y1 > 115) y1 = 115;
+      x = 8 + i * 3;
+      vg_rect(x, y0, 3, y1 - y0 + 1, C_AVO);
+    }
+  }
+  scpy(t, wave_ready ? "WAVE " : "F4 clears · ", sizeof t);
+  if (wave_ready) {
+    scat(t, vg_itoa(bn_wave_frames(), n), sizeof t);
+    scat(t, "f / ", sizeof t);
+    scat(t, vg_itoa(bn_wave_rate(), n), sizeof t);
+    scat(t, "Hz", sizeof t);
+  }
+  vg_text(t, 470, 108, VG_SMALL, C_MUTED, VG_RIGHT);
+}
+
 static void draw_seq(void)
 {
-  int step, p = selpad(), bi = aget(&active_buf[p]), pos = aget(&pad_pos[p]) / 1000;
-  ld_beat *b = &beats[bi][p];
-  int count = __atomic_load_n(&b->count, __ATOMIC_ACQUIRE), tpq = b->tpq > 0 ? b->tpq : 96;
-  char t[48], n[12];
-  for (step = 0; step < 16; step++) {
-    int col = step & 7, row = step >> 3, x = 14 + col * 57, y = 120 + row * 46;
-    int hit = 0, play = (pos * 16) == step;
-    int i;
-    for (i = 0; i < count && i < LD_BEAT_NOTES; i++)
-      if (b->n[i].tick / (tpq / 4) == step) { hit = b->n[i].vel; break; }
-    vg_round(x, y, 52, 38, 5, play ? C_PANEL2 : C_PANEL);
-    vg_frame(x, y, 52, 38, play ? 2 : 1, play ? C_ACC : 0x3A2B48);
-    if (hit) vg_rect(x + 6, y + 6, (int)(40 * (float)hit / 127.0f), 8, C_GOLD);
-    scpy(t, vg_itoa(step + 1, n), sizeof t);
-    vg_text(t, x + 26, y + 20, VG_SMALL, C_MUTED, VG_CENTER);
+  int pat = param_i(P_SEQ_PATTERN), lane, step, pos = ld_seq_position();
+  char t[96], n[12];
+  for (lane = 0; lane < LD_SEQ_LANES; lane++) {
+    int y = SEQ_Y + lane * SEQ_LANE_H;
+    if (lane == param_i(P_SEQ_LANE)) vg_rect(SEQ_X, y, LD_SEQ_STEPS * SEQ_STEP_W, SEQ_LANE_H, C_PANEL2);
+    for (step = 0; step < LD_SEQ_STEPS; step++) {
+      int x = SEQ_X + step * SEQ_STEP_W;
+      int vel = ld_seq_get(pat, lane, step);
+      uint32_t c = vel ? (vel > 90 ? C_GOLD : vel > 50 ? C_ACC : C_AVO) :
+                  (step & 3) == 0 ? 0x352842 : 0x281C36;
+      if (step == pos) c = vel ? C_VIOLET : C_BLUE;
+      vg_rect(x, y, SEQ_STEP_W - 1, SEQ_LANE_H - 1, c);
+      if (lane == param_i(P_SEQ_LANE) && step == param_i(P_SEQ_STEP))
+        vg_frame(x, y, SEQ_STEP_W - 1, SEQ_LANE_H - 1, 1, C_CREAM);
+    }
   }
-  scpy(t, "PAD ", sizeof t); scat(t, vg_itoa(p + 1, n), sizeof t);
-  scat(t, "  ", sizeof t); scat(t, beat_name[p], sizeof t);
-  vg_text(t, 14, 218, VG_MED, C_GOLD, VG_LEFT);
-  vg_text(drum_mode() ? "DRUM mode - MIDI/keys play kit live" :
-          aget(&pad_run[p]) ? "PLAYING - press pad to stop" :
-          aget(&pad_queued) == p ? "QUEUED - starts at loop end" : "STOPPED - press pad to play",
-          14, 244, VG_SMALL, C_MUTED, VG_LEFT);
-  vg_text(status, 14, 266, VG_SMALL, C_AVO, VG_LEFT);
+  scpy(t, "PATTERN ", sizeof t); scat(t, vg_itoa(pat + 1, n), sizeof t);
+  scat(t, " ", sizeof t); scat(t, ld_seq_name[pat], sizeof t);
+  vg_text(t, 10, 274, VG_SMALL, C_GOLD, VG_LEFT);
+  scpy(t, ld_seq_playing() ? "PLAYING" : "STOPPED", sizeof t);
+  scat(t, "  LANE ", sizeof t); scat(t, vg_itoa(param_i(P_SEQ_LANE) + 1, n), sizeof t);
+  scat(t, "  STEP ", sizeof t); scat(t, vg_itoa(param_i(P_SEQ_STEP) + 1, n), sizeof t);
+  vg_text(t, 470, 274, VG_SMALL, C_MUTED, VG_RIGHT);
+  vg_text(status, 240, 274, VG_SMALL, C_AVO, VG_CENTER);
 }
 
 static void draw_footer(void)
@@ -1597,7 +2285,8 @@ static void draw_footer(void)
   for (i = 0; i < 6; i++) {
     int x = 8 + i * 78;
     vg_rect(x, 283, 74, 15, C_PANEL2);
-    vg_text(F_LABEL[i], x + 37, 285, VG_SMALL, i == 0 && drum_mode() ? C_ACC : C_CREAM, VG_CENTER);
+    vg_text(f_label(i), x + 37, 285, VG_SMALL,
+            i == 0 && (drum_mode() || loop_mode()) ? C_ACC : C_CREAM, VG_CENTER);
     vg_rect(x, 301, 74, 16, i == ui_page ? C_ACC : C_PANEL);
     vg_text(K_LABEL[i], x + 37, 303, VG_SMALL, i == ui_page ? C_BG : C_MUTED, VG_CENTER);
   }
@@ -1616,7 +2305,6 @@ static void draw_footer(void)
 
 void vibe_on_draw(uint16_t *fb)
 {
-  char st[1024];
   draw_tick++;
   vg_begin(fb);
   if (help) { vg_controls("LITTLE DRUMMER CONTROLS", HELP, sizeof HELP / sizeof HELP[0] / 2); return; }
@@ -1628,12 +2316,13 @@ void vibe_on_draw(uint16_t *fb)
   {
     char t[40];
     scpy(t, PAGE_NAME[ui_page], sizeof t); scat(t, "  ", sizeof t);
-    scat(t, drum_mode() ? "DRUM" : "BEAT", sizeof t);
+    scat(t, loop_mode() ? "LOOP" : drum_mode() ? "DRUM" : "BEAT", sizeof t);
     vg_text(t, 470, 10, VG_SMALL, C_MUTED, VG_RIGHT);
   }
   draw_tabs();
   draw_param_row();
   if (ui_page == UI_SOUND) draw_pad_grid();
+  else if (ui_page == UI_LOOP) draw_loop();
   else if (ui_page == UI_KIT || ui_page == UI_BEAT) draw_browser();
   else if (ui_page == UI_SEQ) draw_seq();
   else draw_knob_page();
@@ -1653,7 +2342,7 @@ void vibe_on_draw(uint16_t *fb)
 
   vf_begin();
   for (int i = 0; i < 4; i++) vf_encoder(VE_1 + i, 8 + i * 118, 72, 112, 36);
-  if (ui_page == UI_SOUND) {
+  if (ui_page == UI_SOUND || ui_page == UI_LOOP) {
     for (int i = 0; i < LD_PADS; i++) vf_button(100 + i, 8 + (i & 3) * 116, 116 + (i >> 2) * 38, 112, 36);
   } else if (ui_page == UI_KIT || ui_page == UI_BEAT) {
     for (int i = 0; i < 6 && i < nlines; i++) vf_button(200 + i, 8, 130 + i * 22, 464, 21);
@@ -1662,17 +2351,57 @@ void vibe_on_draw(uint16_t *fb)
   vf_end(C_ACC);
 
   if (status_pending) {
-    build_status(st, sizeof st);
-    if (vibe_editor_post((const uint8_t *)st, (int)strlen(st)) >= 0) status_pending = 0;
+    build_status();
+    if (vibe_editor_post((const uint8_t *)js, js_len) >= 0) status_pending = 0;
   }
   work();
 }
 
 /* ---- init ------------------------------------------------------------------------------------------- */
+static void init_note_params(void)
+{
+  int i;
+  char num[12];
+  for (i = 0; i < LD_PADS; i++) {
+    scpy(note_id[i], "pad_note_", sizeof note_id[i]);
+    scat(note_id[i], vg_itoa(i + 1, num), sizeof note_id[i]);
+    note_id_p[i] = note_id[i];
+    scpy(note_name[i], "Pad ", sizeof note_name[i]);
+    scat(note_name[i], vg_itoa(i + 1, num), sizeof note_name[i]);
+    note_name_p[i] = note_name[i];
+    PARAMS[P_PAD_NOTE0 + i].id = note_id_p[i];
+    PARAMS[P_PAD_NOTE0 + i].name = note_name_p[i];
+    PARAMS[P_PAD_NOTE0 + i].min = 0.0f;
+    PARAMS[P_PAD_NOTE0 + i].max = 127.0f;
+    PARAMS[P_PAD_NOTE0 + i].def = (float)(36 + i);
+    PARAMS[P_PAD_NOTE0 + i].unit = "";
+    PARAMS[P_PAD_NOTE0 + i].steps = 0;
+    PARAMS[P_PAD_NOTE0 + i].choices = 0;
+    GROUPS[P_PAD_NOTE0 + i] = "F · LOOPS";
+    aset(&pv[P_PAD_NOTE0 + i], scaled(PARAMS[P_PAD_NOTE0 + i].def));
+  }
+}
+
+/* The patch bank is authoritative after a store / media restore. */
+static void sync_patch_params(void)
+{
+  int slot = patch_slot(), src, preset;
+  if (slot < 0 || slot >= LD_PATCH_SLOTS) slot = 0;
+  src = g_ld_patches[slot].src;
+  preset = g_ld_patches[slot].preset;
+  if (src < 0 || src >= LD_SRC_N) src = LD_SRC_SAMPLE;
+  if (preset < 0 || preset > 15) preset = 0;
+  aset(&pv[P_PAD_SOURCE], scaled((float)src));
+  aset(&pv[P_PAD_PRESET], scaled((float)preset));
+  vibe_param_set(P_PAD_SOURCE, (float)src);
+  vibe_param_set(P_PAD_PRESET, (float)preset);
+}
+
 void vibe_on_init(float sample_rate)
 {
   int i;
   sr = sample_rate > 1000.0f ? sample_rate : 48000.0f;
+  init_note_params();
   for (i = 0; i < P_COUNT; i++) aset(&pv[i], scaled(PARAMS[i].def));
 
   vibe_params(PARAMS, P_COUNT);
@@ -1684,6 +2413,8 @@ void vibe_on_init(float sample_rate)
   vibe_editor_tab_color("C", C_BLUE);
   vibe_editor_tab_color("D", C_VIOLET);
   vibe_editor_tab_color("E", C_AVO);
+  vibe_editor_tab_color("F", C_BLUE);
+  vibe_editor_tab_color("G", C_VIOLET);
   for (i = 0; i < P_COUNT; i++) vibe_editor_control(i, PARAMS[i].steps > 1 ? VIBE_CTL_MENU : VIBE_CTL_KNOB);
   vibe_param_help(P_PAD_MODE, "BEAT: a pad toggles its beat; another pad waits for the loop end. DRUM: pads, keys and MIDI hit the kit.");
   vibe_param_help(P_SELECT_PAD, "The pad shown in the grid; A / B or DATA walk through all 16. A MIDI package maps pad1…pad16.");
@@ -1692,6 +2423,12 @@ void vibe_on_init(float sample_rate)
   vibe_param_help(P_TEMPO_SYNC, "DAW uses the host tempo when one is available; FILE uses each MIDI file's own tempo.");
   vibe_param_help(P_HUMANIZE, "Small, deterministic velocity variations, DrumGizmo-style.");
   vibe_param_help(P_REVERB, "Room reverb after the ping-pong echo.");
+  vibe_param_help(P_PAD_SOURCE, "Per kit slot: loaded/generated sample, built-in synth, DX2, DX6 or Nuked OPL3.");
+  vibe_param_help(P_PAD_PRESET, "Factory drum recipe for the selected source in the selected kit slot.");
+  vibe_param_help(P_LOOP_GAIN, "Level of all BEAT-NICK loop decks before the master bus.");
+  vibe_param_help(P_LOOP_SYNC, "OFF runs free; BEAT / BAR start a queued deck on the next host grid line.");
+  vibe_param_help(P_SEQ_PATTERN, "One of 16 patterns, 16 lanes and four bars of sixteenths; F2 exports it to the pad.");
+  vibe_param_help(P_SEQ_VELOCITY, "Velocity written by F4 or a touch on a step in the sequencer grid.");
 
   vibe_notes(VIBE_NOTES);
   vibe_keys_octave(2);
@@ -1701,14 +2438,24 @@ void vibe_on_init(float sample_rate)
   vf_set_focus(P_VOLUME);
   for (i = 0; i < 6; i++) {
     char b[8];
-    scpy(b, F_LABEL[i], sizeof b);
-    vibe_label(VB_F1 + i, b);
     scpy(b, K_LABEL[i], sizeof b);
     vibe_label(VB_K1 + i, b);
   }
+  label_page = -1;
+  refresh_labels();
 
   ld_kit_init(sr);
   ld_fx_init(sr);
+  ld_fm_init(sr);
+  ld_opl_init(sr);
+  bn_loops_init(sr);
+  ld_seq_init(sr);
+  ld_seq_set_trigger(audio_trigger);
+  ld_patch_init();
+  ld_patch_store_load();
+  ld_patch_media_reload();
+  ld_seq_store_load();
+  for (i = 0; i < BN_MAX_LOOPS; i++) bn_loop_set_factory(i);
   for (i = 0; i < LD_PADS; i++) {
     ld_beat tmp;
     ld_beat_factory(i & 3, &tmp);
@@ -1720,14 +2467,16 @@ void vibe_on_init(float sample_rate)
     beat_pos[i] = 0.0f;
   }
   load_state();
+  sync_patch_params();
+  ld_patch_publish();
   aset(&pad_queued, -1);
   aset(&pad_run[0], 1);
   audio_run[0] = 1;
-  set_status("ready - F1 switches pad mode");
+  set_status("ready - BEAT / DRUM / LOOP, 16 patterns, DX2 / DX6 / OPL3");
   status_pending = 1;
   dropped_wait = 1;
   src_want = 1;
   vibe_media_dropped(dropped_path, sizeof dropped_path, &dropped_pad, 0, 0);
   work();
-  vibe_log("LITTLE DRUMMER ready - 16 MIDI beat pads, 16 GM slots, ShittyKit built in");
+  vibe_log("LITTLE DRUMMER 2.0 ready - beat pads, loop decks, DX2/DX6/OPL3, 16 patterns");
 }

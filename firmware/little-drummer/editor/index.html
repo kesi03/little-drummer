@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>LITTLE DRUMMER</title>
+<title>LITTLE DRUMMER · 2.0</title>
 <style>
   :root {
     --night:#100C14; --panel:#1D1428; --panel2:#2A1B39;
@@ -19,34 +19,45 @@
       repeating-linear-gradient(0deg,rgba(255,255,255,.018) 0 1px,transparent 1px 4px),
       radial-gradient(900px 500px at 80% -10%,#2A1B39 0,transparent 70%),var(--night);
   }
-  .wrap { max-width:1180px; margin:auto }
-  header { display:flex; align-items:center; gap:14px; flex-wrap:wrap; padding-bottom:14px; border-bottom:2px solid var(--accent) }
-  .badge { border:1px dashed var(--gold); color:var(--gold); padding:4px 10px; border-radius:99px; font-size:11px; letter-spacing:.16em }
+  .wrap { max-width:1380px; margin:auto }
+  header { display:flex; align-items:center; gap:12px; flex-wrap:wrap; padding-bottom:14px; border-bottom:2px solid var(--accent) }
+  .badge { border:1px dashed var(--gold); color:var(--gold); padding:4px 10px; border-radius:99px; font-size:11px; letter-spacing:.16em; white-space:nowrap }
+  .badge.live { border-style:solid; color:var(--cream); border-color:var(--avo) }
   h1 { margin:0; font-size:24px; letter-spacing:.12em; color:var(--gold) }
   header .spacer { flex:1 }
-  button { font:inherit; cursor:pointer; color:var(--cream); background:var(--panel2); border:1px solid var(--line); border-radius:6px; padding:7px 12px }
-  button:hover { border-color:var(--accent) }
+  button, select, input[type=text], input[type=number] {
+    font:inherit; cursor:pointer; color:var(--cream); background:var(--panel2);
+    border:1px solid var(--line); border-radius:6px; padding:7px 11px;
+  }
+  input[type=text], input[type=number] { cursor:text }
+  button:hover, select:hover { border-color:var(--accent) }
   button.hot { background:var(--accent); color:var(--night); border-color:var(--accent); font-weight:700 }
-  button.on { border-color:var(--gold); color:var(--gold) }
-  .cols { display:grid; grid-template-columns:minmax(0,1.15fr) minmax(300px,.85fr); gap:18px; margin-top:18px }
-  .card { background:linear-gradient(180deg,var(--panel2),var(--panel)); border:1px solid var(--line); border-radius:10px; padding:14px }
+  button.on { border-color:var(--gold); color:var(--gold); box-shadow:inset 0 0 0 1px var(--gold) }
+  button.danger { border-color:var(--red); color:#FFB9B9 }
+  .cols { display:grid; grid-template-columns:minmax(0,1.15fr) minmax(320px,.85fr); gap:18px; margin-top:18px }
+  .cols.wide { grid-template-columns:minmax(0,1fr) minmax(0,1fr) }
+  .card { background:linear-gradient(180deg,var(--panel2),var(--panel)); border:1px solid var(--line); border-radius:10px; padding:14px; margin-top:18px }
   .card h2 { margin:0 0 10px; font-size:12px; letter-spacing:.2em; color:var(--muted); text-transform:uppercase }
+  .hint { font-size:11px; color:var(--muted); margin:0 0 10px }
   .pads { display:grid; grid-template-columns:repeat(4,1fr); gap:8px }
   .pad { position:relative; aspect-ratio:1.55; border-radius:8px; border:1px solid var(--line); background:var(--panel); text-align:left; padding:8px; overflow:hidden }
   .pad .n { position:absolute; right:8px; top:6px; font-size:11px; color:var(--muted) }
   .pad .t { display:block; max-width:82%; font-size:12px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; color:var(--cream) }
   .pad .s { position:absolute; left:8px; bottom:7px; font-size:10px; letter-spacing:.1em; color:var(--muted) }
   .pad .bar { position:absolute; left:0; bottom:0; height:4px; width:0; background:var(--accent); transition:width .12s linear }
-  .pad.play { background:var(--panel2); border-color:var(--accent) }
+  .pad.play { border-color:var(--accent); background:var(--panel2) }
   .pad.play .s { color:var(--accent) }
+  .pad.queued { border-color:var(--violet) }
+  .pad.queued .s { color:var(--violet) }
   .pad.sel { outline:2px solid var(--cream); outline-offset:-2px }
-  .row { display:flex; gap:8px; flex-wrap:wrap; margin-top:12px }
+  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-top:12px }
+  .row > label { font-size:11px; letter-spacing:.1em; color:var(--muted); text-transform:uppercase }
   .params { display:grid; grid-template-columns:repeat(auto-fit,minmax(190px,1fr)); gap:10px }
   .ctl { background:var(--panel); border:1px solid var(--line); border-radius:7px; padding:8px 10px }
   .ctl label { display:flex; justify-content:space-between; gap:8px; font-size:11px; color:var(--muted) }
   .ctl label b { color:var(--gold); font-weight:600 }
   .ctl input[type=range] { width:100%; accent-color:var(--accent); margin:8px 0 0 }
-  .ctl select { width:100%; margin-top:7px; background:var(--panel2); color:var(--cream); border:1px solid var(--line); border-radius:4px; padding:5px }
+  .ctl select { width:100%; margin-top:7px }
   .keys { display:flex; height:78px; gap:2px; margin-top:10px }
   .key { flex:1; border:1px solid #000; border-radius:0 0 5px 5px; background:linear-gradient(#fffdf8,#d8cbb2); color:#2A1B39; padding:0; font-size:10px }
   .key.black { flex:.62; height:62%; background:linear-gradient(#3B2A48,#120C18); color:var(--cream); margin-top:-2px; z-index:1 }
@@ -59,45 +70,78 @@
   .drop b { font-size:13px; letter-spacing:.08em; color:var(--gold) }
   .drop span { font-size:11px; color:var(--muted) }
   .drop input { display:none }
-  .progress { font-size:11px; color:var(--blue); margin-top:8px; min-height:16px }
+  .progress-text { font-size:11px; color:var(--blue); margin-top:8px; min-height:16px }
+  .progress { height:6px; border-radius:4px; background:rgba(255,255,255,.08); overflow:hidden; margin-top:5px }
+  .progress i { display:block; height:100%; width:0; background:linear-gradient(90deg,var(--accent),var(--violet)); transition:width .12s linear }
+  .patch-grid { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:7px; margin-top:10px }
+  .patch-cell { border:1px solid var(--line); border-radius:7px; background:var(--panel); padding:7px; text-align:left; min-width:0 }
+  .patch-cell.sel { border-color:var(--gold); box-shadow:inset 0 0 0 1px var(--gold) }
+  .patch-cell b { display:block; font-size:11px; color:var(--gold) }
+  .patch-cell span { display:block; font-size:10px; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+  .deck-list { display:grid; gap:6px; margin-top:12px; max-height:290px; overflow:auto }
+  .deck-row { display:grid; grid-template-columns:36px minmax(90px,1fr) 100px 62px 62px; gap:6px; align-items:center;
+              border:1px solid var(--line); border-radius:6px; padding:5px 7px; background:var(--panel); font-size:11px }
+  .deck-row.play { border-color:var(--avo) }
+  .deck-row.queued { border-color:var(--violet) }
+  .deck-row.sel { border-color:var(--gold) }
+  .deck-row .nm { white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+  .deck-row input { width:100%; padding:3px 5px; font-size:11px }
+  .wave-wrap { position:relative; border:1px solid var(--line); border-radius:8px; background:#0A0710; overflow:hidden }
+  #wave { display:block; width:100%; height:168px; touch-action:none; cursor:crosshair }
+  .wave-msg { position:absolute; left:10px; top:8px; pointer-events:none; font-size:11px; letter-spacing:.1em; color:var(--blue) }
+  .crop-readout { display:flex; gap:14px; flex-wrap:wrap; font-size:11px; color:var(--muted); margin-top:8px }
+  .crop-readout span { color:var(--gold) }
+  .seq-scroll { overflow:auto; max-height:430px; border:1px solid var(--line); border-radius:7px; background:var(--panel) }
+  .seq-grid { display:grid; min-width:1050px; padding:5px }
+  .seq-cell { min-width:13px; height:15px; border:1px solid var(--line); border-radius:2px; background:var(--panel2); padding:0 }
+  .seq-cell.on { background:var(--accent); border-color:var(--accent) }
+  .seq-cell.pos { outline:1px solid var(--blue); outline-offset:-1px }
+  .seq-lane { font-size:9px; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; padding-right:5px; text-align:right }
+  .seq-bar { font-size:9px; color:var(--muted); text-align:center; grid-column:2 / -1 }
+  .seq-info { font-size:11px; color:var(--muted); margin-top:8px }
+  .meters { display:flex; gap:8px; align-items:center; font-size:10px; color:var(--muted) }
+  .meter { width:100px; height:8px; border-radius:4px; background:rgba(255,255,255,.08); overflow:hidden }
+  .meter i { display:block; height:100%; width:0; background:linear-gradient(90deg,var(--avo),var(--gold),var(--red)) }
   footer { margin-top:16px; font-size:11px; color:var(--muted) }
-  @media (max-width:820px) { .cols { grid-template-columns:1fr } }
+  @media (max-width:980px) { .cols, .cols.wide { grid-template-columns:1fr } }
 </style>
 </head>
 <body>
 <div class="wrap">
   <header>
-    <span class="badge">VIBE FM · 16 GM SLOTS</span>
+    <span class="badge">VIBE FM · 2.0</span>
     <h1>LITTLE DRUMMER</h1>
     <span id="mode" class="badge">BEAT</span>
+    <span id="page" class="badge">SOUND</span>
     <span class="spacer"></span>
     <button id="modeBtn" class="hot">F1 · DRUM MODE</button>
-    <button id="saveBtn">SAVE</button>
+    <button id="saveBtn">F5 · SAVE</button>
     <button id="panicBtn">STOP ALL</button>
+    <button id="prevBtn">PREV PAGE</button>
+    <button id="nextBtn">NEXT PAGE</button>
   </header>
 
   <div class="cols">
     <section class="card">
-      <h2>16 pads · one MIDI beat each</h2>
+      <h2>16 pads · MIDI beats / kit hits / loop decks</h2>
       <div id="pads" class="pads"></div>
       <div class="row">
-        <button id="kitBtn">KIT · load kit ZIP</button>
+        <button id="kitBtn">KIT · load ZIP/WAV</button>
         <button id="beatBtn">BEAT · load MIDI ZIP</button>
-        <button id="nextBtn">NEXT PAGE</button>
-        <button id="prevBtn">PREV PAGE</button>
+        <button id="loopBtn">LOOP · load audio ZIP</button>
+        <button id="restoreBtn">RESTORE SELECTED BEAT</button>
       </div>
-      <div id="drop" class="drop" role="button" tabindex="0" aria-label="Drop a kit ZIP, WAV or MIDI file here or click to choose files">
+      <div id="drop" class="drop" role="button" tabindex="0" aria-label="Drop a package here or click to choose files">
         <b>DROP A PACKAGE HERE</b>
-        <span>kit ZIP → GM slots, MIDI ZIP → pads · manifest.json chooses slots / pad1…pad16 · stored ZIPs also load from the host Media folder</span>
-        <input id="file" type="file" accept=".zip,.wav,.mid,.midi,audio/*" multiple>
+        <span>kit ZIP → GM slots · MIDI ZIP → pads · loop ZIP → decks · loose WAV/MID/MP3/FLAC/REX also work · manifest.json chooses targets</span>
+        <input id="file" type="file" accept=".zip,.wav,.mid,.midi,.mp3,.flac,.aif,.aiff,.rex,.rex2,.rx2,audio/*" multiple>
       </div>
-      <div id="progress" class="progress">Idle · the built-in ShittyKit kit is already playable.</div>
+      <div id="progressText" class="progress-text">Idle · the built-in ShittyKit kit and four factory beats play immediately.</div>
+      <div class="progress"><i id="progressBar"></i></div>
       <h2 style="margin-top:16px">Play the kit (MIDI 36–60)</h2>
       <div id="keys" class="keys"></div>
       <div id="status"></div>
-      <div class="row">
-        <button id="clearBtn">RESTORE SELECTED BEAT</button>
-      </div>
+      <div class="meters"><span>L</span><div class="meter"><i id="meterL"></i></div><span>R</span><div class="meter"><i id="meterR"></i></div></div>
     </section>
 
     <section>
@@ -105,13 +149,74 @@
         <h2>Device display</h2>
         <canvas id="disp" width="480" height="320"></canvas>
       </div>
-      <div class="card" style="margin-top:18px">
+      <div class="card">
         <h2>Controls</h2>
         <div id="params" class="params"></div>
       </div>
     </section>
   </div>
-  <footer>The firmware plays everything without this page. Drop a kit ZIP, a MIDI ZIP, a loose .mid or .wav here; the same stored ZIPs also load from KIT / BEAT in the media browser. A manifest with type "midi" maps pad1…pad16 to files; type "kit" maps slot1…slot16. Loading a ZIP stops playback and leaves pads stopped; only one beat plays at a time. DAW tempo wins when present, otherwise MIDI files use their own tempo.</footer>
+
+  <section class="card">
+    <h2>Patch bank · SAMPLE / SYNTH / DX2 / DX6 / OPL3</h2>
+    <p class="hint">Choose a kit slot, then a source and one of its 16 presets. DX2 = compact 2-op FM, DX6 = DX7-style six-operator FM (patch-data credit in README), OPL3 = YMF262 recipes. SAVE keeps the bank in the project; EXPORT writes patches.ldp to host media and RELOAD restores the newest one at startup.</p>
+    <div class="row">
+      <label>Slot</label><select id="patchSlot"></select>
+      <label>Source</label><select id="patchSource"></select>
+      <label>Preset</label><select id="patchPreset"></select>
+      <span id="patchName" class="badge live">—</span>
+      <button id="patchSave">SAVE BANK</button>
+      <button id="patchExport">EXPORT patches.ldp</button>
+      <button id="patchReload">RELOAD MEDIA</button>
+    </div>
+    <div id="patchGrid" class="patch-grid"></div>
+  </section>
+
+  <div class="cols wide">
+    <section class="card">
+      <h2>BEAT-NICK loops · decks and editor</h2>
+      <p class="hint">WAV / MP3 / FLAC / AIFF / REX in host media or uploaded here. Press a pad or an assigned note to toggle a deck; the next deck waits for the old loop end. LEARN NOTE captures the next pad, key or MIDI note.</p>
+      <div class="row">
+        <label>Deck</label><select id="loopDeck"></select>
+        <button id="loopLoad">LOAD LOOP</button>
+        <button id="loopLearn">LEARN NOTE</button>
+        <button id="loopToggle">PLAY / STOP</button>
+        <button id="loopClear" class="danger">CLEAR</button>
+        <button id="waveRefresh">REFRESH WAVE</button>
+      </div>
+      <div class="wave-wrap">
+        <canvas id="wave" width="1024" height="168"></canvas>
+        <div id="waveMsg" class="wave-msg">choose a deck with audio</div>
+      </div>
+      <div class="row">
+        <button id="autoTrim">TRIM SILENCE</button>
+        <button id="applyCrop" class="hot">APPLY CROP</button>
+        <div class="crop-readout"><span id="cropIn">IN 0</span><span id="cropOut">OUT 0</span><span id="cropLen">LENGTH 0</span></div>
+      </div>
+      <div id="deckList" class="deck-list"></div>
+    </section>
+
+    <section class="card">
+      <h2>Sequencer · 16 patterns × 16 lanes × 4 bars</h2>
+      <p class="hint">Import the selected beat with MIDI IMPORT, edit any 16th step, then EXPORT it back to the pad. PLAY uses the same kit patches as keys, pads and MIDI notes.</p>
+      <div class="row">
+        <label>Pattern</label><select id="seqPattern"></select>
+        <label>Name</label><input id="seqName" type="text" maxlength="15" placeholder="pattern name">
+        <button id="seqPlay" class="hot">PLAY</button>
+        <button id="seqImport">MIDI IMPORT</button>
+        <button id="seqExport">EXPORT TO PAD</button>
+        <button id="seqClear" class="danger">CLEAR</button>
+      </div>
+      <div class="row">
+        <label>Lane</label><select id="seqLane"></select>
+        <label>Step</label><input id="seqStep" type="number" min="1" max="64" value="1">
+        <label>Velocity</label><input id="seqVel" type="number" min="1" max="127" value="100">
+      </div>
+      <div class="seq-scroll"><div id="seqGrid" class="seq-grid"></div></div>
+      <div id="seqInfo" class="seq-info">pattern 1 · waiting for status</div>
+    </section>
+  </div>
+
+  <footer>The firmware is fully playable without this page. Kit ZIPs map WAVs to GM slots; MIDI ZIPs map files to pad1…pad16; loop ZIPs map audio to decks. ZIP loads stop playback. DAW tempo wins when present, otherwise beats use their own tempo. FM presets and sequencer patterns are saved with the host project; patches.ldp is a shareable media file.</footer>
 </div>
 
 <script src="vibe-editor.js"></script>
@@ -121,28 +226,35 @@
   await vibe.ready;
 
   const send = (...b) => vibe.send(new Uint8Array(b));
+  const cmd = (...b) => { send(...b); send(0x20); };
   const $ = (id) => document.getElementById(id);
   const enc = new TextEncoder();
+  const dec = new TextDecoder();
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const yieldNow = () => new Promise((r) => setTimeout(r, 0));
   const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
+  const num = (v, d) => { const n = Number(v); return Number.isFinite(n) ? n : d; };
 
   const KIT_NAME = [
     'KICK', 'KICK 2', 'SNARE', 'RIM', 'CLAP', 'HAT CLOSED', 'HAT PEDAL', 'HAT OPEN',
     'TOM LOW', 'TOM MID', 'TOM HI', 'CRASH', 'RIDE', 'COWBELL', 'SHAKER', 'PERC'
   ];
-  const UP_KIT = 1, UP_BEAT = 2;
+  const SOURCE_NAME = ['SAMPLE', 'SYNTH', 'DX2', 'DX6', 'OPL3'];
+  const MODE_NAME = ['BEAT', 'DRUM', 'LOOP'];
+  const UP_KIT = 1, UP_BEAT = 2, UP_LOOP = 3;
   const CHUNK = 2048;
-  const MAX_UPLOAD = 192000 * 4 + 8192;       // keep in step with LD_UPLOAD_MAX
+  const MAX_UPLOAD = 4 * 1024 * 1024;          // LD_UPLOAD_MAX / BN_UPLOAD_MAX
   const MAX_ENTRY_BYTES = 24 * 1024 * 1024;
   const MAX_ZIP_BYTES = 512 * 1024 * 1024;
-  const MAX_FRAMES = 96000;                   // 2 s at 48 kHz
-  const BUSY_RE = /\b(busy|loading|uploading|reading|writing|working|please wait|wait)\b/i;
+  const MAX_FRAMES = 96000;                    // kit WAV conversion only
+  const WAVE_BUCKETS = 128;
+  const BUSY_RE = /\b(busy|loading|uploading|upload ready|reading|writing|working|please wait|wait|decoding|scanning|exporting)\b/i;
   const BAD_RE = /\b(error|unsupported|failed|bad |incomplete|too big|not a playable)\b/i;
-  const NO_DEFLATE = 'This host cannot inflate deflated ZIP entries. Repack the kit as a stored ZIP or upload loose .wav files.';
+  const NO_DEFLATE = 'This host cannot inflate deflated ZIP entries. Repack the kit as a stored ZIP or upload loose files.';
 
-  const padEls = [];
+  const padEls = [], patchCells = [], deckRows = [], seqCells = [];
   let selected = 0, mode = 0, uploading = false, audioCtx = null;
+  let pendingUploadKind = 0, latest = null, waveRequested = -1;
 
   // --- byte helpers -----------------------------------------------------------
   function le32(v) {
@@ -185,100 +297,470 @@
     stem = stem.slice(0, Math.max(1, 40 - ext.length)) || ('f' + index);
     return (stem + ext).slice(0, 48) || ('f' + index + '.bin');
   }
-  function setProgress(text, pct) {
-    $('progress').textContent = String(text);
+  function el(tag, cls, text) {
+    const n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text !== undefined) n.textContent = text;
+    return n;
   }
+  function fillSelect(sel, labels, values) {
+    sel.textContent = '';
+    labels.forEach((label, i) => {
+      const o = el('option', null, label);
+      o.value = String(values ? values[i] : i);
+      sel.appendChild(o);
+    });
+  }
+  function setProgress(text, pct) {
+    $('progressText').textContent = String(text);
+    $('progressBar').style.width = (pct < 0 ? 0 : clamp(pct, 0, 100)) + '%';
+  }
+  function statusText(s) { $('status').textContent = String(s || ''); }
+  function currentStatus() { return latest && latest.status ? String(latest.status) : ($('status').textContent || ''); }
 
-  // --- pads / parameters ------------------------------------------------------
-  const padBox = $('pads');
-  for (let p = 0; p < 16; p++) {
-    const b = document.createElement('button');
-    b.className = 'pad' + (p === selected ? ' sel' : '');
-    b.innerHTML = `<span class="n">${p + 1}</span><span class="t">FACTORY</span><span class="s">STOP</span><i class="bar"></i>`;
-    b.onclick = () => { send(0x40 + p); send(0x30 + p); };
-    b.ondblclick = () => { send(0x40 + p); send(0x50 + p); };
-    padBox.append(b); padEls.push(b);
+  // --- parameters -------------------------------------------------------------
+  const paramIndex = {};
+  function pid(id) {
+    if (paramIndex[id] !== undefined) return paramIndex[id];
+    const list = vibe.params || [];
+    let p = typeof vibe.byId === 'function' ? vibe.byId(id) : null;
+    if (!p && Array.isArray(list)) p = list.find((x) => x && x.id === id);
+    if (!p) return undefined;
+    paramIndex[id] = Number(p.i);
+    return paramIndex[id];
+  }
+  function setParam(id, value) {
+    const i = pid(id);
+    if (i !== undefined && Number.isFinite(i)) vibe.set(i, value);
   }
 
   const box = $('params'), wired = [];
-  for (const p of vibe.params) {
-    const d = document.createElement('div');
-    d.className = 'ctl';
-    const lab = document.createElement('label');
-    const nm = document.createElement('span'), val = document.createElement('b');
-    nm.textContent = p.name; lab.append(nm, val); d.append(lab);
+  for (const p of (vibe.params || [])) {
+    const d = el('div', 'ctl');
+    const lab = el('label');
+    const nm = el('span', p.name), val = el('b');
+    lab.append(nm, val); d.append(lab);
     let input;
     if (p.steps > 1 && p.choices) {
-      input = document.createElement('select');
+      input = el('select');
       p.choices.forEach((c, k) => input.add(new Option(c, k)));
       input.onchange = () => vibe.set(p.i, p.min + (+input.value) / (p.steps - 1) * (p.max - p.min));
     } else {
-      input = document.createElement('input');
+      input = el('input');
       input.type = 'range'; input.min = 0; input.max = 1000;
       input.oninput = () => vibe.set(p.i, p.min + input.value / 1000 * (p.max - p.min));
     }
     d.append(input); box.append(d);
     wired.push({ p, input, val });
   }
-  const dispatch = (values) => {
-    mode = values[vibe.byId('pad_mode').i] >= 0.5 ? 1 : 0;
-    selected = Math.round(values[vibe.byId('selected_pad').i]) || 0;
-    $('mode').textContent = mode ? 'DRUM' : 'BEAT';
-    $('modeBtn').textContent = mode ? 'F1 · BEAT MODE' : 'F1 · DRUM MODE';
-    $('modeBtn').classList.toggle('hot', !mode);
-    padEls.forEach((el, k) => el.classList.toggle('sel', k === selected));
+  function applyValues(values) {
+    if (!values) return;
     for (const { p, input, val } of wired) {
-      const v = values[p.i], n = (v - p.min) / (p.max - p.min || 1);
+      const v = num(values[p.i], p.min), n = (v - p.min) / (p.max - p.min || 1);
       if (p.steps > 1 && p.choices) {
-        input.value = Math.max(0, Math.min(p.steps - 1, Math.round(n * (p.steps - 1))));
+        input.value = String(Math.round(clamp(n, 0, 1) * (p.steps - 1)));
         val.textContent = p.choices[+input.value] || '';
       } else {
-        if (document.activeElement !== input) input.value = Math.round(n * 1000);
+        if (document.activeElement !== input) input.value = String(Math.round(clamp(n, 0, 1) * 1000));
         val.textContent = v.toFixed(2) + (p.unit ? ' ' + p.unit : '');
       }
     }
-  };
-  vibe.onValues(dispatch);
-  dispatch(vibe.values);
+  }
+  vibe.onValues(applyValues);
+  applyValues(vibe.values);
 
-  // --- keyboard / buttons -----------------------------------------------------
+  // --- fixed controls ---------------------------------------------------------
+  const padBox = $('pads');
+  for (let p = 0; p < 16; p++) {
+    const b = el('button', 'pad' + (p === selected ? ' sel' : ''));
+    b.innerHTML = '<span class="n">' + (p + 1) + '</span><span class="t">FACTORY</span><span class="s">STOP</span><i class="bar"></i>';
+    b.onclick = () => { cmd(0x40 + p); cmd(0x30 + p); };
+    b.ondblclick = () => cmd(0x50 + p);
+    padBox.append(b); padEls.push(b);
+  }
+
   const keys = $('keys');
   for (let n = 36; n <= 60; n++) {
-    const b = document.createElement('button');
-    b.className = 'key' + ([1,3,6,8,10].includes(n % 12) ? ' black' : '');
+    const b = el('button', 'key' + ([1, 3, 6, 8, 10].includes(n % 12) ? ' black' : ''));
     b.textContent = n % 12 === 0 ? 'C' : '';
     b.onpointerdown = () => vibe.note(n, 0.86);
     b.onpointerup = b.onpointerleave = () => vibe.note(n, 0);
     keys.append(b);
   }
-  $('modeBtn').onclick = () => send(0x60);
-  $('saveBtn').onclick = () => send(0x21);
-  $('panicBtn').onclick = () => send(0x22);
-  $('kitBtn').onclick = () => $('file').click();
-  $('beatBtn').onclick = () => { send(0x64); $('file').click(); };
-  $('nextBtn').onclick = () => send(0x61);
-  $('prevBtn').onclick = () => send(0x62);
-  $('clearBtn').onclick = () => send(0x50 + selected);
+
+  fillSelect($('patchSlot'), KIT_NAME.map((n, i) => (i + 1) + ' · ' + n));
+  fillSelect($('patchSource'), SOURCE_NAME);
+  fillSelect($('patchPreset'), Array.from({ length: 16 }, (_, i) => String(i + 1)));
+  const patchGrid = $('patchGrid');
+  for (let i = 0; i < 16; i++) {
+    const b = el('button', 'patch-cell');
+    b.innerHTML = '<b>' + (i + 1) + ' · ' + KIT_NAME[i] + '</b><span>—</span>';
+    b.onclick = () => { setParam('kit_slot', i); setProgress('patch slot ' + (i + 1), -1); send(0x20); };
+    patchGrid.append(b); patchCells.push(b);
+  }
+
+  fillSelect($('loopDeck'), Array.from({ length: 16 }, (_, i) => 'PAD ' + (i + 1)));
+  fillSelect($('seqPattern'), Array.from({ length: 16 }, (_, i) => 'PATTERN ' + (i + 1)));
+  fillSelect($('seqLane'), KIT_NAME);
+  const deckList = $('deckList');
+  for (let i = 0; i < 16; i++) {
+    const row = el('div', 'deck-row');
+    const n = el('span', null, String(i + 1));
+    const nm = el('span', 'nm', 'PAD ' + (i + 1));
+    const meta = el('span', null, 'empty');
+    const note = el('input'); note.type = 'number'; note.min = '0'; note.max = '127'; note.value = String(36 + i);
+    note.title = 'MIDI note for pad ' + (i + 1);
+    note.onchange = () => {
+      const v = clamp(Math.round(num(note.value, 36 + i)), 0, 127);
+      note.value = String(v); setParam('pad_note_' + (i + 1), v);
+      setProgress('pad ' + (i + 1) + ' → note ' + v, -1);
+    };
+    const play = el('button', null, 'PLAY');
+    play.onclick = () => cmd(0x76, i);
+    const clear = el('button', 'danger', 'CLR');
+    clear.onclick = () => cmd(0x72, i);
+    row.append(n, nm, meta, note, play, clear);
+    deckList.append(row); deckRows.push({ row, nm, meta, note });
+  }
+
+  const seqGrid = $('seqGrid');
+  for (let lane = 0; lane < 16; lane++) {
+    const label = el('div', 'seq-lane', KIT_NAME[lane]);
+    seqGrid.append(label);
+    const row = [];
+    for (let step = 0; step < 64; step++) {
+      const b = el('button', 'seq-cell');
+      b.title = KIT_NAME[lane] + ' · step ' + (step + 1);
+      b.onpointerdown = (e) => {
+        e.preventDefault();
+        const pat = num($('seqPattern').value, 0);
+        const vel = clamp(Math.round(num($('seqVel').value, 100)), 1, 127);
+        const on = b.classList.contains('on') ? 0 : vel;
+        b.classList.toggle('on', !!on);
+        cmd(0x78, pat, lane, step, on);
+      };
+      seqGrid.append(b); row.push(b);
+    }
+    seqCells.push(row);
+  }
+
+  $('modeBtn').onclick = () => cmd(0x60);
+  $('saveBtn').onclick = () => cmd(0x21);
+  $('panicBtn').onclick = () => cmd(0x22);
+  $('prevBtn').onclick = () => cmd(0x62);
+  $('nextBtn').onclick = () => cmd(0x61);
+  $('kitBtn').onclick = () => { pendingUploadKind = 0; $('file').click(); };
+  $('beatBtn').onclick = () => { pendingUploadKind = 0; cmd(0x64); $('file').click(); };
+  $('loopBtn').onclick = () => { pendingUploadKind = UP_LOOP; cmd(0x65); $('file').click(); };
+  $('restoreBtn').onclick = () => cmd(0x50 + selected);
+
+  function changePatch() {
+    const slot = num($('patchSlot').value, 0);
+    const src = num($('patchSource').value, 0);
+    const preset = num($('patchPreset').value, 0);
+    cmd(0x70, slot & 15, src & 255, preset & 255);
+  }
+  $('patchSlot').onchange = () => { setParam('kit_slot', num($('patchSlot').value, 0)); send(0x20); };
+  $('patchSource').onchange = changePatch;
+  $('patchPreset').onchange = changePatch;
+  $('patchSave').onclick = () => cmd(0x71, 1);
+  $('patchExport').onclick = () => cmd(0x71, 2);
+  $('patchReload').onclick = () => cmd(0x71, 3);
+
+  const wave = {
+    slot: -1, frames: 0, rate: 48000, key: '', drag: '', pendingCrop: null,
+    fwCropSig: '', localEdit: false,
+    data: new Int8Array(WAVE_BUCKETS * 4), inPct: 0, outPct: 1
+  };
+  function requestWave(slot) {
+    if (slot < 0) return;
+    waveRequested = slot;
+    $('waveMsg').textContent = 'READING WAVEFORM · PAD ' + (slot + 1);
+    send(0x74, slot & 15);
+  }
+  $('loopDeck').onchange = () => {
+    wave.key = ''; wave.localEdit = false;
+    requestWave(num($('loopDeck').value, 0));
+  };
+  $('loopLoad').onclick = () => { pendingUploadKind = UP_LOOP; $('file').click(); };
+  $('loopLearn').onclick = () => {
+    const b = $('loopLearn'), slot = num($('loopDeck').value, 0);
+    if (b.classList.contains('on')) { cmd(0x73, 255); b.classList.remove('on'); }
+    else { cmd(0x73, slot & 15); b.classList.add('on'); }
+  };
+  $('loopToggle').onclick = () => cmd(0x76, num($('loopDeck').value, 0) & 15);
+  $('loopClear').onclick = () => cmd(0x72, num($('loopDeck').value, 0) & 15);
+  $('waveRefresh').onclick = () => { wave.key = ''; requestWave(num($('loopDeck').value, 0)); };
+  $('autoTrim').onclick = autoTrim;
+  $('applyCrop').onclick = applyCrop;
+
+  $('seqPattern').onchange = () => { setParam('seq_pattern', num($('seqPattern').value, 0)); send(0x20); };
+  $('seqName').onchange = () => {
+    const pat = num($('seqPattern').value, 0);
+    const name = enc.encode(($('seqName').value || '').slice(0, 15));
+    cmd(0x79, pat & 15, ...name);
+  };
+  $('seqPlay').onclick = () => cmd(0x77, 0, num($('seqPattern').value, 0) & 15);
+  $('seqImport').onclick = () => cmd(0x77, 1, num($('seqPattern').value, 0) & 15);
+  $('seqExport').onclick = () => cmd(0x77, 2, num($('seqPattern').value, 0) & 15);
+  $('seqClear').onclick = () => cmd(0x77, 3, num($('seqPattern').value, 0) & 15);
+  $('seqLane').onchange = () => setParam('seq_lane', num($('seqLane').value, 0));
+  $('seqStep').onchange = () => setParam('seq_step', clamp(Math.round(num($('seqStep').value, 1)) - 1, 0, 63));
+  $('seqVel').onchange = () => setParam('seq_velocity', clamp(Math.round(num($('seqVel').value, 100)), 1, 127));
 
   // --- firmware status / display ----------------------------------------------
-  vibe.onData((bytes) => {
-    const text = new TextDecoder().decode(bytes);
-    $('status').textContent = text.split('\n')[0] || text;
-    for (const line of text.split('\n')) {
-      const m = line.match(/^P(\d+)\s+(.+?)\s+(PLAY|STOP)\s+(\d+)%\s*$/);
-      if (!m) continue;
-      const k = +m[1] - 1, el = padEls[k];
-      if (!el) continue;
-      el.querySelector('.t').textContent = m[2];
-      el.querySelector('.s').textContent = m[3] + ' · ' + m[4] + '%';
-      el.classList.toggle('play', m[3] === 'PLAY');
-      el.querySelector('.bar').style.width = m[4] + '%';
+  function parseStatus(bytes) {
+    let b = bytes;
+    if (b instanceof ArrayBuffer) b = new Uint8Array(b);
+    else if (!(b instanceof Uint8Array)) b = Uint8Array.from(b || []);
+    const text = dec.decode(b);
+    let from = 0, found = null;
+    for (;;) {
+      const start = text.indexOf('{"page":"', from);
+      if (start < 0) break;
+      let depth = 0, end = -1;
+      for (let i = start; i < text.length; i++) {
+        if (text[i] === '{') depth++;
+        else if (text[i] === '}' && --depth === 0) { end = i; break; }
+      }
+      if (end < 0) break;
+      try { found = JSON.parse(text.slice(start, end + 1)); } catch (_) { /* keep looking */ }
+      from = end + 1;
     }
+    return found;
+  }
+
+  function applyStatus(s) {
+    if (!s) return;
+    latest = s;
+    mode = MODE_NAME.indexOf(String(s.mode || 'BEAT'));
+    if (mode < 0) mode = 0;
+    selected = clamp(num(s.pad, 1) - 1, 0, 15);
+    $('mode').textContent = MODE_NAME[mode];
+    $('page').textContent = String(s.page || 'SOUND');
+    $('modeBtn').textContent = 'F1 · ' + MODE_NAME[(mode + 1) % 3] + ' MODE';
+    $('modeBtn').classList.toggle('hot', mode !== 2);
+
+    const beats = s.beats || [], positions = s.positions || [], playing = s.playing || [];
+    const queued = num(s.queued, 0) - 1;
+    padEls.forEach((el, i) => {
+      el.classList.toggle('sel', i === selected);
+      el.classList.toggle('play', !!num(playing[i], 0));
+      el.classList.toggle('queued', i === queued);
+      el.querySelector('.t').textContent = String(beats[i] || 'FACTORY');
+      const state = i === queued ? 'QUEUED' : num(playing[i], 0) ? 'PLAY' : 'STOP';
+      el.querySelector('.s').textContent = state + ' · ' + Math.round(num(positions[i], 0)) + '%';
+      el.querySelector('.bar').style.width = clamp(num(positions[i], 0), 0, 100) + '%';
+    });
+
+    const patches = s.patches || [];
+    patchCells.forEach((el, i) => {
+      const p = Array.isArray(patches[i]) ? patches[i] : [num((patches[i] || {}).src, 0), 0, (patches[i] || {}).name];
+      el.classList.toggle('sel', i === clamp(num(s.slot, 1) - 1, 0, 15));
+      el.querySelector('span').textContent = SOURCE_NAME[num(p[0], 0)] + ' · ' + String(p[2] || '—');
+    });
+    const slot = clamp(num(s.slot, 1) - 1, 0, 15);
+    $('patchSlot').value = String(slot);
+    $('patchSource').value = String(clamp(num(s.source, 0), 0, 4));
+    $('patchPreset').value = String(clamp(num(s.preset, 0), 0, 15));
+    $('patchName').textContent = String((Array.isArray(patches[slot]) ? patches[slot][2] : '') || '—');
+
+    const loops = s.loops || [], deck = clamp(num($('loopDeck').value, 0), 0, 15);
+    const loopOf = (i) => {
+      const l = loops[i];
+      if (Array.isArray(l)) return { name: l[0], valid: l[1], frames: l[2], rate: l[3], playing: l[4], note: l[5] };
+      return l || {};
+    };
+    $('loopLearn').classList.toggle('on', num(s.learn, 0) === deck + 1);
+    deckRows.forEach((row, i) => {
+      const l = loopOf(i);
+      const frames = num(l.frames, 0), rate = num(l.rate, 48000) || 48000;
+      row.nm.textContent = String(l.name || ('PAD ' + (i + 1)));
+      row.meta.textContent = num(l.valid, 0)
+        ? frames + 'f · ' + (frames / rate).toFixed(1) + 's'
+        : 'empty';
+      row.row.classList.toggle('sel', i === deck);
+      row.row.classList.toggle('play', !!num(l.playing, 0));
+      row.row.classList.toggle('queued', i === queued);
+      if (document.activeElement !== row.note) row.note.value = String(clamp(num(l.note, 36 + i), 0, 127));
+    });
+    const deckLoop = loopOf(deck);
+    if (num(deckLoop.valid, 0) && num(deckLoop.frames, 0) > 0) {
+      const frames = num(deckLoop.frames, 0);
+      const crop = s.crop || [];
+      const cs = clamp(num(crop[0], 0), 0, frames);
+      const ce = clamp(num(crop[1], frames), 0, frames);
+      const sig = deck + ':' + frames + ':' + cs + ':' + ce;
+      if (wave.fwCropSig !== sig) {
+        wave.fwCropSig = sig;
+        wave.localEdit = false;
+        wave.pendingCrop = { slot: deck, frames, in: cs / frames, out: ce / frames };
+        if (wave.slot === deck && wave.frames === frames) {
+          wave.inPct = wave.pendingCrop.in;
+          wave.outPct = wave.pendingCrop.out;
+          drawWave();
+        }
+      }
+      const key = deck + ':' + String(deckLoop.name || '') + ':' + frames;
+      if (wave.key !== key) {
+        wave.key = key;
+        wave.pendingCrop = { slot: deck, frames, in: cs / frames, out: ce / frames };
+        requestWave(deck);
+      }
+    }
+
+    const seq = s.seq || {};
+    const pat = clamp(num(seq.pattern, 1) - 1, 0, 15);
+    $('seqPattern').value = String(pat);
+    if (document.activeElement !== $('seqName')) $('seqName').value = String(seq.name || '');
+    $('seqLane').value = String(clamp(num(seq.lane, 1) - 1, 0, 15));
+    if (document.activeElement !== $('seqStep')) $('seqStep').value = String(clamp(num(seq.step, 1), 1, 64));
+    if (document.activeElement !== $('seqVel')) $('seqVel').value = String(clamp(num(seq.velocity, 100), 1, 127));
+    $('seqPlay').textContent = num(seq.playing, 0) ? 'STOP' : 'PLAY';
+    $('seqPlay').classList.toggle('on', !!num(seq.playing, 0));
+    const steps = String(seq.steps || '');
+    for (let lane = 0; lane < 16; lane++) {
+      for (let step = 0; step < 64; step++) {
+        const on = steps.charAt(lane * 64 + step) === '1';
+        seqCells[lane][step].classList.toggle('on', on);
+        seqCells[lane][step].classList.toggle('pos', step === num(seq.position, -1));
+      }
+    }
+    $('seqInfo').textContent = 'pattern ' + (pat + 1) + ' · ' + String(seq.name || 'unnamed') +
+      ' · position ' + Math.max(0, num(seq.position, 0) + 1) + '/64';
+
+    const meter = s.meter || [];
+    $('meterL').style.width = (clamp(num(meter[0], 0), 0, 1) * 100).toFixed(1) + '%';
+    $('meterR').style.width = (clamp(num(meter[1], 0), 0, 1) * 100).toFixed(1) + '%';
+    statusText(String(s.status || s.loader || 'READY'));
+  }
+
+  function u32at(b, o) {
+    return ((b[o] | (b[o + 1] << 8) | (b[o + 2] << 16) | (b[o + 3] << 24)) >>> 0);
+  }
+  function i8at(v) { return (v << 24) >> 24; }
+  function applyWave(bytes) {
+    if (bytes.length < 10 + WAVE_BUCKETS * 4 || bytes[0] !== 0x57) return;
+    const slot = bytes[1] & 15;
+    if (slot !== num($('loopDeck').value, 0)) return;
+    wave.slot = slot;
+    wave.frames = u32at(bytes, 2);
+    wave.rate = u32at(bytes, 6) || 48000;
+    for (let i = 0; i < wave.data.length; i++) wave.data[i] = i8at(bytes[10 + i]);
+    const saved = wave.pendingCrop;
+    wave.pendingCrop = null;
+    if (!wave.localEdit && saved && saved.slot === slot && saved.frames === wave.frames) {
+      wave.inPct = saved.in; wave.outPct = saved.out;
+    }
+    wave.localEdit = false; wave.drag = '';
+    $('waveMsg').textContent = 'READY · DRAG THE IN / OUT MARKERS';
+    drawWave();
+  }
+
+  function drawMarker(g, w, h, pct, colour, label) {
+    const x = clamp(pct, 0, 1) * w;
+    g.fillStyle = colour + '22'; g.fillRect(x - 5, 0, 10, h);
+    g.strokeStyle = colour; g.lineWidth = 2;
+    g.beginPath(); g.moveTo(x, 0); g.lineTo(x, h); g.stroke();
+    g.fillStyle = colour; g.font = '700 12px ui-monospace, monospace';
+    g.textAlign = x > w - 70 ? 'right' : 'left';
+    g.fillText(label, x > w - 70 ? x - 7 : x + 7, 17);
+  }
+  function drawWave() {
+    const c = $('wave'), g = c.getContext('2d');
+    const w = c.width, h = c.height, mid = h / 2, amp = mid - 10;
+    const inX = wave.inPct * w, outX = wave.outPct * w;
+    g.clearRect(0, 0, w, h);
+    g.fillStyle = 'rgba(255,248,225,.72)'; g.fillRect(0, 0, w, h);
+    g.strokeStyle = 'rgba(92,55,24,.16)'; g.lineWidth = 1;
+    for (let i = 0; i <= 8; i++) {
+      const x = i * w / 8;
+      g.beginPath(); g.moveTo(x, 0); g.lineTo(x, h); g.stroke();
+    }
+    g.strokeStyle = 'rgba(92,55,24,.28)';
+    g.beginPath(); g.moveTo(0, mid); g.lineTo(w, mid); g.stroke();
+    const paint = (ch, colour, dx) => {
+      g.strokeStyle = colour; g.lineWidth = 1.6;
+      for (let b = 0; b < WAVE_BUCKETS; b++) {
+        const o = b * 4 + ch * 2;
+        const lo = wave.data[o], hi = wave.data[o + 1];
+        const x = (b + 0.5) * w / WAVE_BUCKETS + dx;
+        let y1 = mid - hi / 128 * amp, y2 = mid - lo / 128 * amp;
+        if (y2 - y1 < 1) { y1 -= 0.5; y2 += 0.5; }
+        g.beginPath(); g.moveTo(x, y1); g.lineTo(x, y2); g.stroke();
+      }
+    };
+    paint(0, '#B66034', -0.8);
+    paint(1, '#46B6FF', 0.8);
+    g.fillStyle = 'rgba(242,193,78,.18)';
+    g.fillRect(inX, 0, Math.max(0, outX - inX), h);
+    drawMarker(g, w, h, wave.inPct, '#B66034', 'IN');
+    drawMarker(g, w, h, wave.outPct, '#B987FF', 'OUT');
+    const start = Math.round(wave.inPct * wave.frames);
+    const end = Math.round(wave.outPct * wave.frames);
+    $('cropIn').textContent = 'IN ' + start + ' · ' + (start / wave.rate).toFixed(3) + 's';
+    $('cropOut').textContent = 'OUT ' + end + ' · ' + (end / wave.rate).toFixed(3) + 's';
+    $('cropLen').textContent = 'LENGTH ' + Math.max(0, end - start) + 'f';
+  }
+  function waveFraction(e) {
+    const r = $('wave').getBoundingClientRect();
+    return clamp((e.clientX - r.left) / r.width, 0, 1);
+  }
+  function moveMarker(e) {
+    const p = waveFraction(e);
+    const gap = wave.frames > 0 ? Math.max(256 / wave.frames, 0.004) : 0.004;
+    if (wave.drag === 'in') wave.inPct = clamp(Math.min(p, wave.outPct - gap), 0, 1);
+    else if (wave.drag === 'out') wave.outPct = clamp(Math.max(p, wave.inPct + gap), 0, 1);
+    else return;
+    wave.localEdit = true;
+    drawWave();
+  }
+  function autoTrim() {
+    if (!wave.frames) { $('waveMsg').textContent = 'NO WAVEFORM YET'; return; }
+    let first = -1, last = -1;
+    for (let b = 0; b < WAVE_BUCKETS; b++) {
+      let peak = 0;
+      for (let k = 0; k < 4; k++) peak = Math.max(peak, Math.abs(wave.data[b * 4 + k]));
+      if (peak >= 3) { if (first < 0) first = b; last = b; }
+    }
+    if (first < 0) { $('waveMsg').textContent = 'DECK IS SILENT'; return; }
+    wave.inPct = Math.max(0, first - 1) / WAVE_BUCKETS;
+    wave.outPct = (Math.min(WAVE_BUCKETS - 1, last + 2) + 1) / WAVE_BUCKETS;
+    wave.localEdit = true;
+    drawWave();
+    $('waveMsg').textContent = 'TRIMMED SILENCE · REVIEW THEN APPLY';
+  }
+  function applyCrop() {
+    if (!wave.frames || wave.slot < 0) { $('waveMsg').textContent = 'NO WAVEFORM YET'; return; }
+    const start = Math.round(wave.inPct * wave.frames);
+    const end = Math.round(wave.outPct * wave.frames);
+    if (end - start < 256) { $('waveMsg').textContent = 'CROP IS TOO SHORT'; return; }
+    wave.localEdit = false;
+    cmd(0x75, wave.slot & 15, ...le32(start), ...le32(end));
+    $('waveMsg').textContent = 'CROPPING · NEW WAVEFORM FOLLOWS';
+  }
+  const canvas = $('wave');
+  canvas.addEventListener('pointerdown', (e) => {
+    if (!wave.frames) return;
+    e.preventDefault();
+    const p = waveFraction(e);
+    wave.drag = Math.abs(p - wave.inPct) <= Math.abs(p - wave.outPct) ? 'in' : 'out';
+    canvas.setPointerCapture(e.pointerId);
+    moveMarker(e);
   });
+  canvas.addEventListener('pointermove', (e) => { if (wave.drag) moveMarker(e); });
+  canvas.addEventListener('pointerup', () => { wave.drag = ''; });
+  canvas.addEventListener('pointercancel', () => { wave.drag = ''; });
+
   const disp = $('disp');
   vibe.onFrame((fb) => vibe.paint(disp, fb));
-  send(0x20);
-  setInterval(() => send(0x20), 1500);
+  vibe.onData((bytes) => {
+    let b = bytes;
+    if (b instanceof ArrayBuffer) b = new Uint8Array(b);
+    else if (!(b instanceof Uint8Array)) b = Uint8Array.from(b || []);
+    if (b.length === 10 + WAVE_BUCKETS * 4 && b[0] === 0x57) { applyWave(b); return; }
+    applyStatus(parseStatus(b));
+  });
 
   // --- WAV inspection / conversion --------------------------------------------
   function wavInfo(u8) {
@@ -317,7 +799,7 @@
     const count = Math.min(buffer.length, MAX_FRAMES);
     if (count < 1) throw new Error(label + ': empty WAV');
     const nch = Math.max(1, buffer.numberOfChannels || 1);
-    const mono = nch > 2;                       // e.g. DrumGizmo's 8 mic channels
+    const mono = nch > 2;
     const outCh = mono ? 1 : nch;
     const chans = [];
     for (let c = 0; c < nch; c++) chans.push(buffer.getChannelData(c));
@@ -417,7 +899,7 @@
     const cdSize = dv.getUint32(eocd + 12, true);
     let at = dv.getUint32(eocd + 16, true);
     if (count === 0xffff || cdSize === 0xffffffff || at === 0xffffffff) {
-      throw new Error('ZIP64 kits are not supported; repack as a stored ZIP');
+      throw new Error('ZIP64 packages are not supported; repack as a stored ZIP');
     }
     if (at + cdSize > u8.length) throw new Error('truncated ZIP central directory');
     const entries = [];
@@ -458,7 +940,7 @@
     return entries;
   }
 
-  // --- kit / pad mapping ------------------------------------------------------
+  // --- kit / pad / loop mapping ------------------------------------------------
   const DUPE = -2;
   function kitSlotFor(name, counts) {
     const base = String(name).replace(/\\/g, '/').split('/').pop().toLowerCase();
@@ -500,15 +982,11 @@
     state.next++;
     return p;
   }
-
-  // --- package manifests: MIDI beats vs drum kits -----------------------------
-  // A package is a ZIP with a manifest.json. "type" decides whether its files
-  // land on pads (MIDI package) or kit slots (kit package). Old kit ZIPs with
-  // no manifest still work: their contents decide the type.
   function packageType(value) {
     const t = String(value || '').toLowerCase().replace(/[^a-z0-9]/g, '');
     if (/^(midi|beats?|patterns?|songs?|sequences?|midipackage)$/.test(t)) return 'midi';
     if (/^(kit|drumkit|samples?|wav|kitpackage)$/.test(t)) return 'kit';
+    if (/^(loop|loops|audio|beatnick|looppackage)$/.test(t)) return 'loop';
     return '';
   }
   function readManifest(entries) {
@@ -546,7 +1024,20 @@
     }
     return out;
   }
+  function mergedMap(m, prefixes) {
+    const out = new Map();
+    if (!m) return out;
+    for (const prefix of prefixes) {
+      for (const part of ['', 's', '_map', 's_map']) {
+        for (const [k, v] of fileMap(m[prefix + part], prefix)) out.set(k, v);
+      }
+    }
+    return out;
+  }
   function baseOf(name) { return String(name).replace(/\\/g, '/').split('/').pop(); }
+  function isLoopFile(name) {
+    return /\.(wav|mp3|flac|aif|aiff|rex|rex2|rx2)$/i.test(baseOf(name));
+  }
 
   // --- editor upload protocol -------------------------------------------------
   async function waitForIdle(label, timeout) {
@@ -554,8 +1045,8 @@
     while (Date.now() - start < (timeout || 30000)) {
       send(0x20);
       await sleep(140);
-      const text = $('status').textContent || '';
-      if (BAD_RE.test(text)) throw new Error(text.split('\n')[0] || (label + ' was rejected'));
+      const text = currentStatus();
+      if (BAD_RE.test(text)) throw new Error(text || (label + ' was rejected'));
       if (!BUSY_RE.test(text)) return;
     }
     throw new Error(label + ': firmware did not report ready');
@@ -565,18 +1056,22 @@
     const nameBytes = enc.encode(name);
     vibe.send(cat(new Uint8Array([0x10]), le32(item.data.length),
       new Uint8Array([item.slot & 255, item.kind & 255, nameBytes.length & 255, item.quiet ? 1 : 0]), nameBytes));
+    let chunk = 0;
     for (let off = 0; off < item.data.length; off += CHUNK) {
       const part = item.data.subarray(off, Math.min(off + CHUNK, item.data.length));
       vibe.send(cat(new Uint8Array([0x11]), le32(off), part));
-      const pct = Math.round((off + part.length) * 100 / item.data.length);
-      setProgress('uploading ' + item.label + ' · ' + name + ' · ' + pct + '%', pct);
-      await yieldNow();
+      if ((chunk++ & 7) === 0) {
+        const pct = Math.round((off + part.length) * 100 / item.data.length);
+        setProgress('uploading ' + item.label + ' · ' + name + ' · ' + pct + '%', pct);
+        await yieldNow();
+      }
     }
+    statusText('uploading ' + item.label + ' · ' + name);
     send(0x12);
-    await waitForIdle('commit ' + name, 20000);
+    await waitForIdle('commit ' + name, 25000);
   }
-  async function runUpload(files) {
-    if (uploading) { setProgress('an upload is already running'); return; }
+  async function runUpload(files, forceKind) {
+    if (uploading) { setProgress('an upload is already running', -1); return; }
     uploading = true;
     try {
       setProgress('reading files…', 0);
@@ -595,37 +1090,50 @@
       const manifest = readManifest(entries);
       const hasMidi = entries.some((x) => /\.(mid|midi)$/i.test(baseOf(x.name)));
       const hasWav = entries.some((x) => /\.wav$/i.test(baseOf(x.name)));
-      const type = packageType(manifest && (manifest.type || manifest.kind || manifest.package)) ||
-        (hasMidi && !hasWav ? 'midi' : hasWav && !hasMidi ? 'kit' : 'mixed');
-      const padMap = manifest ? fileMap(manifest.pads || manifest.pad_map || manifest.pads_map, 'pad') : new Map();
-      const slotMap = manifest ? fileMap(manifest.slots || manifest.slot_map || manifest.slots_map, 'slot') : new Map();
+      const declared = packageType(manifest && (manifest.type || manifest.kind || manifest.package));
+      const type = forceKind === UP_LOOP ? 'loop' : declared ||
+        (hasMidi && !hasWav ? 'midi' : hasWav ? 'kit' : 'mixed');
+      const padMap = mergedMap(manifest, ['pad']);
+      const slotMap = mergedMap(manifest, ['slot', 'kit']);
+      const loopMap = mergedMap(manifest, ['loop', 'deck']);
+      if (loopMap.size === 0 && padMap.size) for (const [k, v] of padMap) loopMap.set(k, v);
 
-      const queue = [], used = new Set(), counts = {}, padState = { next: 0 };
+      const queue = [], used = new Set(), counts = {}, padState = { next: 0 }, deckState = { next: 0 };
       for (const entry of entries) {
         const name = String(entry.name).replace(/\\/g, '/');
         if (name.endsWith('/') || /(^|\/)__MACOSX(\/|$)/i.test(name) ||
             /(^|\/)(\._[^/]*|\.DS_Store)$/i.test(name)) continue;
         const base = baseOf(name);
+        if (isLoopFile(base) && (type === 'loop')) {
+          if (entry.data.length > MAX_UPLOAD) throw new Error(base + ': exceeds the 4 MB loop limit');
+          let pad = -1;
+          for (const [p, file] of loopMap) if (file.toLowerCase() === base.toLowerCase()) { pad = p; break; }
+          if (pad < 0 && loopMap.size) continue;
+          if (pad < 0) pad = padFor(base, deckState);
+          queue.push({ name: base, data: entry.data, kind: UP_LOOP, slot: pad,
+                       quiet: !!entry.fromZip, label: 'PAD ' + (pad + 1) });
+          continue;
+        }
         if (/\.(mid|midi)$/i.test(base)) {
-          if (type === 'kit') continue;           // kit package: MIDI entries are not beats
+          if (type === 'kit' || type === 'loop') continue;
           if (entry.data.length > MAX_UPLOAD) throw new Error(base + ': MIDI file is too big');
           let pad = -1;
           for (const [p, file] of padMap) if (file.toLowerCase() === base.toLowerCase()) { pad = p; break; }
-          if (pad < 0 && padMap.size) continue;   // a manifest chooses exactly which pads load
+          if (pad < 0 && padMap.size) continue;
           if (pad < 0) pad = padFor(base, padState);
           queue.push({ name: base, data: entry.data, kind: UP_BEAT, slot: pad,
                        quiet: !!entry.fromZip, label: 'P' + (pad + 1) });
         } else if (/\.wav$/i.test(base)) {
-          if (type === 'midi') continue;          // MIDI package: WAV entries are not kit hits
+          if (type === 'midi') continue;
           if (entry.data.length > MAX_ENTRY_BYTES) throw new Error(base + ': exceeds the 24 MB per-file limit');
           const data = await toFirmwareWav(entry.data, base);
           if (data.length > MAX_UPLOAD) throw new Error(base + ': sample is too big for a kit slot');
           let slot = -1;
           for (const [s, file] of slotMap) if (file.toLowerCase() === base.toLowerCase()) { slot = s; break; }
-          if (slot < 0 && slotMap.size) continue; // a manifest chooses exactly which slots load
+          if (slot < 0 && slotMap.size) continue;
           if (slot < 0) {
             slot = kitSlotFor(base, counts);
-            if (slot === DUPE) continue;          // one representative hit per instrument
+            if (slot === DUPE) continue;
             if (slot < 0 || used.has(slot)) {
               for (let s = 0; s < KIT_NAME.length; s++) if (!used.has(s)) { slot = s; break; }
             }
@@ -636,15 +1144,17 @@
                        quiet: !!entry.fromZip, label: KIT_NAME[slot] });
         }
       }
-      if (!queue.length) throw new Error('nothing uploadable: expected a .zip with .wav / .mid, or a loose .wav / .mid');
+      if (!queue.length) throw new Error('nothing uploadable: expected a .zip with audio / .mid, or a loose audio / MIDI file');
       for (const item of queue) await sendFile(item);
-      setProgress((type === 'midi' ? 'MIDI package' : type === 'kit' ? 'kit package' : 'kit ready') +
-                  ' · ' + queue.length + ' file(s) loaded', 100);
+      const label = type === 'midi' ? 'MIDI package' : type === 'kit' ? 'kit package' :
+                    type === 'loop' ? 'loop package' : 'kit ready';
+      setProgress(label + ' · ' + queue.length + ' file(s) loaded', 100);
     } catch (err) {
       const text = err && err.message ? err.message : String(err);
       setProgress('failed · ' + text, -1);
     } finally {
       uploading = false;
+      pendingUploadKind = 0;
     }
   }
 
@@ -655,8 +1165,10 @@
   };
   fileInput.onchange = () => {
     const list = [...(fileInput.files || [])];
+    const kind = pendingUploadKind;
     fileInput.value = '';
-    if (list.length) runUpload(list);
+    if (list.length) runUpload(list, kind);
+    else pendingUploadKind = 0;
   };
   for (const type of ['dragenter', 'dragover']) {
     drop.addEventListener(type, (e) => {
@@ -672,8 +1184,14 @@
     e.preventDefault();
     drop.classList.remove('over');
     const list = [...((e.dataTransfer && e.dataTransfer.files) || [])];
-    if (list.length) runUpload(list);
+    const kind = pendingUploadKind;
+    if (list.length) runUpload(list, kind);
+    else pendingUploadKind = 0;
   });
+
+  drawWave();
+  send(0x20);
+  setInterval(() => send(0x20), 700);
 })();
 </script>
 </body>
