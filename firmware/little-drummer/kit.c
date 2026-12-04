@@ -14,6 +14,13 @@ const char *const LD_KIT_NAME[LD_KITS] = {
   "TOM LOW", "TOM MID", "TOM HI", "CRASH", "RIDE", "COWBELL", "SHAKER", "PERC"
 };
 
+const char *const LD_GM_KIT_NAME[LD_KITS] = {
+  "Bass Drum 1", "Acoustic Bass Drum", "Acoustic Snare", "Side Stick",
+  "Hand Clap", "Closed Hi-Hat", "Pedal Hi-Hat", "Open Hi-Hat",
+  "Low Tom", "Low-Mid Tom", "High Tom", "Crash Cymbal 1",
+  "Ride Cymbal 1", "Cowbell", "Tambourine", "Hi Bongo"
+};
+
 const uint8_t LD_KIT_NOTE[LD_KITS] = {
   36, 35, 38, 37, 39, 42, 44, 46, 45, 47, 50, 49, 51, 56, 54, 60
 };
@@ -139,7 +146,24 @@ int ld_kit_sample_frames(int slot)
   return __atomic_load_n(&sample_len[slot], __ATOMIC_ACQUIRE);
 }
 
-void ld_kit_trigger(int note, int vel, float pan)
+int ld_kit_sample_factory(int slot)
+{
+  int i, frames;
+  const ld_builtin_sample_t *b;
+  if (slot < 0 || slot >= LD_KITS) return -1;
+  if (!ld_kit_sample_can_write(slot)) return 0;
+  if (slot >= LD_BUILTIN_COUNT) {
+    ld_kit_sample_abort(slot);
+    return 1;
+  }
+  b = &LD_BUILTIN[slot];
+  frames = b->frames > LD_SAMPLE_MAX ? LD_SAMPLE_MAX : b->frames;
+  for (i = 0; i < frames; i++) sample[slot][i] = (float)b->data[i] * (1.0f / 32768.0f);
+  ld_kit_sample_commit(slot, frames, LD_BUILTIN_RATE, 1);
+  return 1;
+}
+
+static void kit_trigger(int note, int vel, float pan, int allow_sample)
 {
   int i, best = 0, kind;
   float vv, dec;
@@ -172,7 +196,7 @@ void ld_kit_trigger(int note, int vel, float pan)
   x->dec = dec;
   x->env = 1.0f;
   x->use_sample = 0;
-  if (__atomic_load_n(&sample_valid[kind], __ATOMIC_ACQUIRE)) {
+  if (allow_sample && __atomic_load_n(&sample_valid[kind], __ATOMIC_ACQUIRE)) {
     int frames = __atomic_load_n(&sample_len[kind], __ATOMIC_ACQUIRE);
     int rate = __atomic_load_n(&sample_rate[kind], __ATOMIC_ACQUIRE);
     int ch = __atomic_load_n(&sample_ch[kind], __ATOMIC_ACQUIRE);
@@ -187,6 +211,16 @@ void ld_kit_trigger(int note, int vel, float pan)
     for (k = 0; k < LD_VOICES; k++)
       if (k != best && v[k].on && v[k].kind >= 5 && v[k].kind <= 7) v[k].env *= 0.22f;
   }
+}
+
+void ld_kit_trigger(int note, int vel, float pan)
+{
+  kit_trigger(note, vel, pan, 1);
+}
+
+void ld_kit_trigger_synth(int note, int vel, float pan)
+{
+  kit_trigger(note, vel, pan, 0);
 }
 
 static float synth_tick(voice *x, float dt)

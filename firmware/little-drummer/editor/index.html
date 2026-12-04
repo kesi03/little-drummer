@@ -40,25 +40,74 @@
   .card { background:linear-gradient(180deg,var(--panel2),var(--panel)); border:1px solid var(--line); border-radius:10px; padding:14px; margin-top:18px }
   .card h2 { margin:0 0 10px; font-size:12px; letter-spacing:.2em; color:var(--muted); text-transform:uppercase }
   .hint { font-size:11px; color:var(--muted); margin:0 0 10px }
-  .pads { display:grid; grid-template-columns:repeat(4,1fr); gap:8px }
-  .pad { position:relative; aspect-ratio:1.55; border-radius:8px; border:1px solid var(--line); background:var(--panel); text-align:left; padding:8px; overflow:hidden }
-  .pad .n { position:absolute; right:8px; top:6px; font-size:11px; color:var(--muted) }
-  .pad .t { display:block; max-width:82%; font-size:12px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; color:var(--cream) }
-  .pad .s { position:absolute; left:8px; bottom:7px; font-size:10px; letter-spacing:.1em; color:var(--muted) }
-  .pad .bar { position:absolute; left:0; bottom:0; height:4px; width:0; background:var(--accent); transition:width .12s linear }
+  .card-head { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; margin-bottom:10px }
+  .card-head h2 { margin:0 }
+  .seg { display:inline-flex; border:1px solid var(--line); border-radius:99px; overflow:hidden; background:var(--panel) }
+  .seg button { border:0; border-radius:0; background:transparent; color:var(--muted); padding:6px 16px; font-size:11px; letter-spacing:.14em }
+  .seg button.on { background:var(--accent); color:var(--night); box-shadow:none; font-weight:700 }
+  .page-help { margin:10px 0 0 }
+  .fields { display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:10px; margin-top:12px; padding:10px;
+            border:1px solid var(--line); border-radius:8px; background:var(--panel) }
+  .field { display:grid; gap:5px; min-width:0 }
+  .field > span { font-size:11px; letter-spacing:.06em; color:var(--muted); text-transform:uppercase }
+  .field select { width:100% }
+  .bank-row { border-top:1px solid var(--line); padding-top:12px; margin-top:14px }
+  .bank-row .row-label { flex-basis:100%; font-size:11px; color:var(--muted) }
+  .mode-select { flex-wrap:wrap }
+  .pads { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:6px }
+  .pad { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr);
+         grid-template-rows:12px 12px minmax(0,1fr); gap:4px 8px; align-items:center;
+         height:100px; min-width:0; padding:6px; border:1px solid var(--line); border-radius:8px;
+         background:var(--panel); text-align:left }
+  .pad.sel { border-color:var(--cream); box-shadow:inset 0 0 0 1px var(--cream) }
   .pad.play { border-color:var(--accent); background:var(--panel2) }
-  .pad.play .s { color:var(--accent) }
+  .pad.seq-on { border-color:var(--gold); background:var(--panel2) }
+  .pad.seq-pos { box-shadow:inset 0 0 0 1px var(--accent) }
   .pad.queued { border-color:var(--violet) }
-  .pad.queued .s { color:var(--violet) }
-  .pad.sel { outline:2px solid var(--cream); outline-offset:-2px }
+  .pad .n { color:var(--gold); font-size:10px; font-weight:700; white-space:nowrap }
+  .pad .t, .pad .note, .pad .file { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+  .pad .file { grid-column:1/-1; grid-row:2 }
+  .pad .note, .pad .file { color:var(--muted); font-size:9px }
+  .pad-actions { display:grid; grid-column:1/-1; grid-row:3;
+                 grid-template-columns:repeat(2,minmax(0,1fr)); grid-template-rows:repeat(2,minmax(0,1fr));
+                 height:100%; gap:3px }
+  .pad-actions button { min-width:0; padding:3px 1px; font-size:7px; letter-spacing:0 }
+  .pad-actions button[hidden] { display:none }
+  .pad-actions[hidden] { display:none }
+  .pad .pad-preset-control {
+    grid-column:1/-1; grid-row:3; display:flex; align-items:center; gap:5px;
+    min-width:0; color:var(--muted); font-size:9px;
+  }
+  .pad-preset-control select { flex:1; min-width:0; padding:4px; font-size:10px }
+  .pad.has-presets { height:auto; grid-template-rows:12px 12px auto 54px }
+  .pad.has-presets .pad-actions { grid-row:4; height:54px }
+  .pads.sequencer .pad {
+    display:flex; flex-direction:column; justify-content:center; align-items:center;
+    height:54px; gap:4px; padding:4px; text-align:center;
+  }
+  .pads.sequencer .pad .n { font-size:11px }
+  .pads.sequencer .pad .note { color:var(--cream); font-size:12px; font-weight:600 }
+  .seq-pad-controls { display:flex; align-items:center; gap:8px; margin:8px 0 }
+  .seq-pad-controls select { flex:1; min-width:0 }
+  .seq-pad-controls[hidden] { display:none }
+  @media (max-width:760px) {
+    .pads { gap:6px }
+    .pad { padding:5px; gap:4px 6px }
+  }
   .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-top:12px }
   .row > label { font-size:11px; letter-spacing:.1em; color:var(--muted); text-transform:uppercase }
+  .row > button, .row > select { min-width:0 }
+  [hidden] { display:none !important }
+  #patchSource { min-width:132px }
   .params { display:grid; grid-template-columns:repeat(auto-fit,minmax(190px,1fr)); gap:10px }
   .ctl { background:var(--panel); border:1px solid var(--line); border-radius:7px; padding:8px 10px }
   .ctl label { display:flex; justify-content:space-between; gap:8px; font-size:11px; color:var(--muted) }
   .ctl label b { color:var(--gold); font-weight:600 }
+  .ctl .help { margin:5px 0 0; font-size:11px; line-height:1.35 }
   .ctl input[type=range] { width:100%; accent-color:var(--accent); margin:8px 0 0 }
   .ctl select { width:100%; margin-top:7px }
+  .param-group { grid-column:1/-1; margin-top:4px; padding-top:8px; border-top:1px solid var(--line);
+                 font-size:11px; letter-spacing:.16em; color:var(--gold); text-transform:uppercase }
   .keys { display:flex; height:78px; gap:2px; margin-top:10px }
   .key { flex:1; border:1px solid #000; border-radius:0 0 5px 5px; background:linear-gradient(#fffdf8,#d8cbb2); color:#2A1B39; padding:0; font-size:10px }
   .key.black { flex:.62; height:62%; background:linear-gradient(#3B2A48,#120C18); color:var(--cream); margin-top:-2px; z-index:1 }
@@ -74,19 +123,6 @@
   .progress-text { font-size:11px; color:var(--blue); margin-top:8px; min-height:16px }
   .progress { height:6px; border-radius:4px; background:rgba(255,255,255,.08); overflow:hidden; margin-top:5px }
   .progress i { display:block; height:100%; width:0; background:linear-gradient(90deg,var(--accent),var(--violet)); transition:width .12s linear }
-  .patch-grid { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:7px; margin-top:10px }
-  .patch-cell { border:1px solid var(--line); border-radius:7px; background:var(--panel); padding:7px; text-align:left; min-width:0 }
-  .patch-cell.sel { border-color:var(--gold); box-shadow:inset 0 0 0 1px var(--gold) }
-  .patch-cell b { display:block; font-size:11px; color:var(--gold) }
-  .patch-cell span { display:block; font-size:10px; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
-  .deck-list { display:grid; gap:6px; margin-top:12px; max-height:290px; overflow:auto }
-  .deck-row { display:grid; grid-template-columns:36px minmax(90px,1fr) 100px 62px 62px; gap:6px; align-items:center;
-              border:1px solid var(--line); border-radius:6px; padding:5px 7px; background:var(--panel); font-size:11px }
-  .deck-row.play { border-color:var(--avo) }
-  .deck-row.queued { border-color:var(--violet) }
-  .deck-row.sel { border-color:var(--gold) }
-  .deck-row .nm { white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
-  .deck-row input { width:100%; padding:3px 5px; font-size:11px }
   .wave-wrap { position:relative; border:1px solid var(--line); border-radius:8px; background:#0A0710; overflow:hidden }
   #wave { display:block; width:100%; height:168px; touch-action:none; cursor:crosshair }
   .wave-msg { position:absolute; left:10px; top:8px; pointer-events:none; font-size:11px; letter-spacing:.1em; color:var(--blue) }
@@ -114,107 +150,134 @@
   <header>
     <span class="badge">VIBE FM · 2.1.1</span>
     <h1>LITTLE DRUMMER</h1>
-    <span id="mode" class="badge">BEAT</span>
+    <span id="mode" class="badge">MIDI</span>
     <span id="page" class="badge">SOUND</span>
     <span class="spacer"></span>
-    <button id="modeBtn" class="hot">F1 · DRUM MODE</button>
-    <button id="saveBtn">F5 · SAVE</button>
-    <button id="panicBtn">STOP ALL</button>
-    <button id="prevBtn">PREV PAGE</button>
-    <button id="nextBtn">NEXT PAGE</button>
+    <button id="saveBtn" title="Save the kit, patch bank and sequencer in the project.">F5 · SAVE</button>
+    <button id="panicBtn" title="Silence every drum voice and stop all loops and sequencers.">STOP ALL</button>
+    <button id="prevBtn" title="Show the previous page on the device display.">PREV PAGE</button>
+    <button id="nextBtn" title="Show the next page on the device display.">NEXT PAGE</button>
   </header>
+  <p class="hint page-help"><b>Top bar:</b> choose a pad mode below · F5 saves · STOP ALL silences everything · PREV / NEXT PAGE move the device display.</p>
 
   <div class="cols">
-    <section class="card">
-      <h2>16 pads · MIDI beats / kit hits / loop decks</h2>
-      <div id="pads" class="pads"></div>
-      <div class="row">
-        <button id="kitBtn">KIT · load ZIP/WAV</button>
-        <button id="beatBtn">BEAT · load MIDI ZIP</button>
-        <button id="loopBtn">LOOP · load audio ZIP</button>
-        <button id="restoreBtn">RESTORE SELECTED BEAT</button>
+    <section>
+      <div class="card">
+        <div class="card-head">
+          <h2>16 pads · choose one mode for all pads</h2>
+          <div class="seg mode-select" id="modeButtons" role="group" aria-label="Pad mode">
+            <button type="button" data-mode="1">SAMPLE</button>
+            <button type="button" data-mode="0">MIDI</button>
+            <button type="button" data-mode="2">BEAT</button>
+            <button type="button" data-mode="3">SEQUENCER</button>
+          </div>
+        </div>
+        <p id="padHint" class="hint">MIDI: rehearse a pad's MIDI beat, load a MIDI file, or clear back to its factory beat.</p>
+        <div class="fields" id="kitFields" hidden>
+          <label class="field"><span>Sound source · all 16 pads</span>
+            <select id="patchSource" title="Choose the sound source for all 16 pads."></select></label>
+        </div>
+        <div id="editArea" hidden>
+          <div class="fields">
+            <label class="field"><span id="loopNoteLabel">Loop trigger note · Deck 1</span>
+              <select id="loopNote" title="MIDI note that toggles this pad's matching loop deck in BEAT mode."></select></label>
+            <div class="field"><span>Current patch</span>
+              <span id="patchName" class="badge live readout">—</span></div>
+          </div>
+        </div>
+        <div id="seqPadControls" class="seq-pad-controls" hidden>
+          <label for="seqPadLane">SEQUENCER LANE</label>
+          <select id="seqPadLane" aria-label="Sequencer lane shown by the 16 beat pads"></select>
+          <button id="seqPadAudition" type="button" title="Play the selected kit lane without changing the pattern.">AUDITION</button>
+        </div>
+        <div id="pads" class="pads"></div>
+        <div id="bankRow" class="row bank-row" hidden>
+          <span class="row-label">Patch bank · keep the 16 sounds in the project, or export them as a file.</span>
+          <button id="patchSave" title="Save all 16 kit sounds in this DAW project.">SAVE BANK</button>
+          <button id="patchExport" title="Write patches.ldp to the host media folder.">EXPORT patches.ldp</button>
+          <button id="patchReload" title="Reload the newest patches.ldp from host media.">RELOAD MEDIA</button>
+        </div>
       </div>
-      <div id="drop" class="drop" role="button" tabindex="0" aria-label="Drop a package here or click to choose files">
-        <b>DROP A PACKAGE HERE</b>
-        <span>kit ZIP → GM slots · MIDI ZIP → pads · loop ZIP → decks · loose WAV/MID/MP3/FLAC/REX also work · manifest.json chooses targets</span>
-        <input id="file" type="file" accept=".zip,.wav,.mid,.midi,.mp3,.flac,.aif,.aiff,.rex,.rex2,.rx2,audio/*" multiple>
+
+      <div class="card">
+        <h2>Load sounds · kits, beats and loops</h2>
+        <p class="hint"><b>KIT</b> maps WAV samples onto the 16 kit slots. <b>BEAT</b> maps MIDI files onto the 16 pads. <b>LOOP</b> maps audio onto the 16 loop decks. A ZIP may include manifest.json to name each target.</p>
+        <div class="row">
+          <button id="kitBtn" title="Choose a WAV or kit ZIP; its samples replace kit slots.">KIT · WAV / ZIP</button>
+          <button id="beatBtn" title="Choose a MIDI file or MIDI ZIP; its files land on the pads.">BEAT · MIDI / ZIP</button>
+          <button id="loopBtn" title="Choose audio or a loop ZIP; its files land on the loop decks.">LOOP · AUDIO / ZIP</button>
+          <button id="restoreBtn" title="Reload the factory beat for the marked pad.">RESTORE MARKED PAD</button>
+        </div>
+        <div id="drop" class="drop" role="button" tabindex="0" aria-label="Drop a package here or click to choose files">
+          <b>DROP A PACKAGE HERE</b>
+          <span>kit ZIP → GM slots · MIDI ZIP → pads · loop ZIP → decks · loose WAV/MID/MP3/FLAC/REX also work · manifest.json chooses targets</span>
+          <input id="file" type="file" accept=".zip,.wav,.mid,.midi,.mp3,.flac,.aif,.aiff,.rex,.rex2,.rx2,audio/*" multiple>
+        </div>
+        <div id="progressText" class="progress-text">Idle · the built-in ShittyKit kit and four factory beats are ready to play.</div>
+        <div class="progress"><i id="progressBar"></i></div>
+        <h2 style="margin-top:16px">Play the kit · MIDI notes 36–60</h2>
+        <p class="hint">Click a key to audition the kit; each key sends the matching MIDI note.</p>
+        <div id="keys" class="keys"></div>
+        <div id="status"></div>
+        <div class="meters"><span>L</span><div class="meter"><i id="meterL"></i></div><span>R</span><div class="meter"><i id="meterR"></i></div></div>
       </div>
-      <div id="progressText" class="progress-text">Idle · the built-in ShittyKit kit and four factory beats play immediately.</div>
-      <div class="progress"><i id="progressBar"></i></div>
-      <h2 style="margin-top:16px">Play the kit (MIDI 36–60)</h2>
-      <div id="keys" class="keys"></div>
-      <div id="status"></div>
-      <div class="meters"><span>L</span><div class="meter"><i id="meterL"></i></div><span>R</span><div class="meter"><i id="meterR"></i></div></div>
     </section>
 
     <section>
       <div class="card">
         <h2>Device display</h2>
+        <p class="hint">The firmware's own 480 × 320 screen, including the page shown on the hardware.</p>
         <canvas id="disp" width="480" height="320"></canvas>
       </div>
       <div class="card">
-        <h2>Controls</h2>
+        <h2>Controls · every DAW parameter</h2>
+        <p class="hint">Each control shows its name, current value and what it changes. Changes are saved with the project.</p>
         <div id="params" class="params"></div>
       </div>
     </section>
   </div>
 
-  <section class="card">
-    <h2>Patch bank · SAMPLE / SYNTH / DX2 / DX6 / OPL3</h2>
-    <p class="hint">Click a pad to target its kit slot, then choose a source and one of its 16 presets; the slot combo follows the pad and stays put. DX2 = compact 2-op FM, DX6 = DX7-style six-operator FM (patch-data credit in README), OPL3 = YMF262 recipes. SAVE keeps the bank in the project; EXPORT writes patches.ldp to host media and RELOAD restores the newest one at startup.</p>
-    <div class="row">
-      <label>Slot</label><select id="patchSlot"></select>
-      <label>Source</label><select id="patchSource"></select>
-      <label>Preset</label><select id="patchPreset"></select>
-      <span id="patchName" class="badge live readout">—</span>
-      <button id="patchSave">SAVE BANK</button>
-      <button id="patchExport">EXPORT patches.ldp</button>
-      <button id="patchReload">RELOAD MEDIA</button>
-    </div>
-    <div id="patchGrid" class="patch-grid"></div>
-  </section>
-
   <div class="cols wide">
     <section class="card">
-      <h2>BEAT-NICK loops · decks and editor</h2>
-      <p class="hint">WAV / MP3 / FLAC / AIFF / REX in host media or uploaded here. Press a pad or an assigned note to toggle a deck; the next deck waits for the old loop end. LEARN NOTE captures the next pad, key or MIDI note.</p>
+      <h2>BEAT-NICK loops · deck editor</h2>
+      <p class="hint">Choose a loop deck to load or crop it. In BEAT mode each pad rehearse button toggles its deck; LEARN NOTE captures a pad, key or MIDI note for the selected pad's deck.</p>
       <div class="row">
-        <label>Deck</label><select id="loopDeck"></select>
-        <button id="loopLoad">LOAD LOOP</button>
-        <button id="loopLearn">LEARN NOTE</button>
-        <button id="loopToggle">PLAY / STOP</button>
-        <button id="loopClear" class="danger">CLEAR</button>
-        <button id="waveRefresh">REFRESH WAVE</button>
+        <label>Deck</label><select id="loopDeck" title="Which of the 16 loop decks to edit."></select>
+        <button id="loopLoad" title="Load audio into the chosen deck.">LOAD LOOP</button>
+        <button id="loopLearn" title="Capture the next pad, key or MIDI note as this deck's trigger.">LEARN NOTE</button>
+        <button id="loopToggle" title="Start or stop the chosen deck.">PLAY / STOP</button>
+        <button id="loopClear" class="danger" title="Remove the audio from the chosen deck.">CLEAR DECK</button>
+        <button id="waveRefresh" title="Read the chosen deck's waveform again.">REFRESH WAVE</button>
       </div>
+      <div id="loopState" class="badge live readout">—</div>
       <div class="wave-wrap">
         <canvas id="wave" width="1024" height="168"></canvas>
         <div id="waveMsg" class="wave-msg">choose a deck with audio</div>
       </div>
       <div class="row">
-        <button id="autoTrim">TRIM SILENCE</button>
-        <button id="applyCrop" class="hot">APPLY CROP</button>
+        <button id="autoTrim" title="Move IN / OUT to the loud part of the loop.">TRIM SILENCE</button>
+        <button id="applyCrop" class="hot" title="Permanently crop the deck to the IN / OUT markers.">APPLY CROP</button>
         <div class="crop-readout"><span id="cropIn">IN 0</span><span id="cropOut">OUT 0</span><span id="cropLen">LENGTH 0</span></div>
       </div>
-      <div id="deckList" class="deck-list"></div>
     </section>
 
     <section class="card">
       <h2>Sequencer · 16 patterns × 16 beats × 16 lanes</h2>
       <p class="hint">Four bars shown as 16 beat columns, eight kit lanes per page. MIDI IMPORT quantises the selected pad to beats; REC writes pad or MIDI notes live. EXPORT writes the pattern back to the pad.</p>
       <div class="row">
-        <label>Pattern</label><select id="seqPattern"></select>
-        <label>Name</label><input id="seqName" type="text" maxlength="15" placeholder="pattern name">
-        <button id="seqPlay" class="hot">PLAY</button>
-        <button id="seqImport">MIDI IMPORT</button>
-        <button id="seqExport">EXPORT TO PAD</button>
-        <button id="seqClear" class="danger">CLEAR</button>
+        <label>Pattern</label><select id="seqPattern" title="The pattern being edited and played."></select>
+        <label>Name</label><input id="seqName" type="text" maxlength="15" placeholder="pattern name" title="Name stored with this pattern.">
+        <button id="seqPlay" class="hot" title="Start or stop this pattern.">PLAY</button>
+        <button id="seqImport" title="Import the marked pad's MIDI beats into this pattern.">MIDI IMPORT</button>
+        <button id="seqExport" title="Write this pattern back to the marked pad.">EXPORT TO PAD</button>
+        <button id="seqClear" class="danger" title="Remove every beat from this pattern.">CLEAR PATTERN</button>
       </div>
       <div class="row">
-        <label>Lane</label><select id="seqLane"></select>
-        <button id="seqBank">LANES 1-8</button>
-        <label>Beat</label><input id="seqStep" type="number" min="1" max="16" value="1">
-        <label>Velocity</label><input id="seqVel" type="number" min="1" max="127" value="100">
-        <button id="seqRec">REC OFF</button>
+        <label>Lane</label><select id="seqLane" title="The kit voice (lane) edited by the next click."></select>
+        <button id="seqBank" title="Switch between lanes 1–8 and 9–16.">LANES 1-8</button>
+        <label>Beat</label><input id="seqStep" type="number" min="1" max="16" value="1" title="Beat 1–16 inside the pattern.">
+        <label>Velocity</label><input id="seqVel" type="number" min="1" max="127" value="100" title="Velocity written when a beat is switched on.">
+        <button id="seqRec" title="Arm live recording from pads or MIDI notes.">REC OFF</button>
       </div>
       <div class="seq-scroll"><div id="seqGrid" class="seq-grid"></div></div>
       <div id="seqInfo" class="seq-info">pattern 1 · waiting for status</div>
@@ -239,13 +302,39 @@
   const yieldNow = () => new Promise((r) => setTimeout(r, 0));
   const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
   const num = (v, d) => { const n = Number(v); return Number.isFinite(n) ? n : d; };
+  const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+  const GM_DRUM_NAMES = [
+    'Acoustic Bass Drum', 'Bass Drum 1', 'Side Stick', 'Acoustic Snare', 'Hand Clap',
+    'Electric Snare', 'Low Floor Tom', 'Closed Hi-Hat', 'High Floor Tom', 'Pedal Hi-Hat',
+    'Low Tom', 'Open Hi-Hat', 'Low-Mid Tom', 'Hi-Mid Tom', 'Crash Cymbal 1', 'High Tom',
+    'Ride Cymbal 1', 'Chinese Cymbal', 'Ride Bell', 'Tambourine', 'Splash Cymbal', 'Cowbell',
+    'Crash Cymbal 2', 'Vibraslap', 'Ride Cymbal 2', 'Hi Bongo', 'Low Bongo', 'Mute Hi Conga',
+    'Open Hi Conga', 'Low Conga', 'High Timbale', 'Low Timbale', 'High Agogo', 'Low Agogo',
+    'Cabasa', 'Maracas', 'Short Whistle', 'Long Whistle', 'Short Guiro', 'Long Guiro',
+    'Claves', 'Hi Wood Block', 'Low Wood Block', 'Mute Cuica', 'Open Cuica', 'Mute Triangle',
+    'Open Triangle'
+  ];
+  function midiNoteLabel(note) {
+    return GM_DRUM_NAMES[note - 35] || 'MIDI ' + note;
+  }
+  const GM_PRESET_NOTES = [36, 35, 38, 37, 39, 42, 44, 46, 45, 47, 50, 49, 51, 56, 54, 60];
+  const GM_PRESET_NAMES = GM_PRESET_NOTES.map(midiNoteLabel);
+  function midiTone(value) {
+    const note = clamp(Math.round(num(value, 0)), 0, 127);
+    return NOTE_NAMES[note % 12] + (Math.floor(note / 12) - 1);
+  }
+  function seqBeatOn(steps, lane, beat) {
+    const start = lane * 64 + beat * 4;
+    return steps.charAt(start) === '1' || steps.charAt(start + 1) === '1' ||
+      steps.charAt(start + 2) === '1' || steps.charAt(start + 3) === '1';
+  }
 
   const KIT_NAME = [
     'KICK', 'KICK 2', 'SNARE', 'RIM', 'CLAP', 'HAT CLOSED', 'HAT PEDAL', 'HAT OPEN',
     'TOM LOW', 'TOM MID', 'TOM HI', 'CRASH', 'RIDE', 'COWBELL', 'SHAKER', 'PERC'
   ];
   const SOURCE_NAME = ['SAMPLE', 'SYNTH', 'DX2', 'DX6', 'OPL3'];
-  const MODE_NAME = ['BEAT', 'DRUM', 'LOOP'];
+  const MODE_NAME = ['MIDI', 'SAMPLE', 'BEAT', 'SEQUENCER'];
   const UP_KIT = 1, UP_BEAT = 2, UP_LOOP = 3;
   const CHUNK = 2048;
   const MAX_UPLOAD = 4 * 1024 * 1024;          // LD_UPLOAD_MAX / BN_UPLOAD_MAX
@@ -257,9 +346,10 @@
   const BAD_RE = /\b(error|unsupported|failed|bad |incomplete|too big|not a playable)\b/i;
   const NO_DEFLATE = 'This host cannot inflate deflated ZIP entries. Repack the kit as a stored ZIP or upload loose files.';
 
-  const padEls = [], patchCells = [], deckRows = [], seqCells = [];
-  let selected = 0, mode = 0, uploading = false, audioCtx = null;
-  let pendingUploadKind = 0, latest = null, waveRequested = -1, seqBank = 0;
+  const padEls = [], padEditButtons = [], seqCells = [];
+  let selected = 0, mode = 0, editing = false, uploading = false, audioCtx = null;
+  let editingPad = -1;
+  let pendingUploadKind = 0, pendingUploadTarget = -1, latest = null, waveRequested = -1, seqBank = 0;
 
   // --- byte helpers -----------------------------------------------------------
   function le32(v) {
@@ -339,11 +429,53 @@
     if (i !== undefined && Number.isFinite(i)) vibe.set(i, value);
   }
 
+  const PARAM_HELP = {
+    volume: 'Master output level of LITTLE DRUMMER.',
+    pad_mode: 'What the pads do: MIDI plays files, SAMPLE hits the kit, BEAT toggles audio loops, SEQUENCER selects lanes.',
+    selected_pad: 'The pad marked in the grid. A / B or DATA walk through all 16.',
+    kit_slot: 'Which of the 16 kit voices an upload or patch edit targets.',
+    tempo: 'Tempo for factory beats and MIDI files that carry no tempo of their own.',
+    swing: 'Delays every other beat for a shuffled feel.',
+    humanize: 'Adds small velocity variations so repeated hits are not identical.',
+    kit_gain: 'Level of the samples and drum voices before the master bus.',
+    brightness: 'Tone control for the drum bus.',
+    drive: 'Tape-style saturation on the drum bus.',
+    compression: 'Bus compressor amount.',
+    reverb: 'Room reverb after the echo.',
+    delay: 'Ping-pong echo amount.',
+    width: 'Stereo width of the drum bus.',
+    tempo_sync: 'FILE follows each MIDI file\'s tempo; DAW follows the host.',
+    pad_source: 'How the selected kit slot makes sound: SAMPLE, SYNTH, DX2, DX6 or OPL3.',
+    pad_preset: 'Factory recipe for the selected sound source.',
+    loop_gain: 'Level of all loop decks before the master bus.',
+    loop_fade: 'Fade time when a loop starts or stops.',
+    loop_rate: 'Playback speed of the loop decks (1× = original).',
+    loop_sync: 'OFF starts immediately; BEAT or BAR waits for the next host grid line.',
+    seq_pattern: 'The pattern shown and edited in the sequencer.',
+    seq_lane: 'The kit voice (lane) being edited.',
+    seq_step: 'The beat inside the 16-beat pattern.',
+    seq_velocity: 'Velocity written when a beat is switched on or recorded.',
+    crop_start: 'Start of the loop crop, in frames.',
+    crop_end: 'End of the loop crop, in frames.'
+  };
+  function helpFor(id) {
+    if (PARAM_HELP[id]) return PARAM_HELP[id];
+    const m = /^pad_note_(\d+)$/.exec(String(id));
+    return m ? 'MIDI note that triggers loop deck ' + m[1] + '.' : '';
+  }
+
   const box = $('params'), wired = [];
+  let lastGroup = '';
   for (const p of (vibe.params || [])) {
+    if (/^(pad_note|pad_lane|seq_lane_enable)_\d+$/.test(String(p.id))) continue;
+    if (p.group && p.group !== lastGroup) {
+      lastGroup = p.group;
+      box.append(el('div', 'param-group', p.group));
+    }
     const d = el('div', 'ctl');
     const lab = el('label');
     const nm = el('span', p.name), val = el('b');
+    const desc = helpFor(p.id);
     lab.append(nm, val); d.append(lab);
     let input;
     if (p.steps > 1 && p.choices) {
@@ -355,7 +487,10 @@
       input.type = 'range'; input.min = 0; input.max = 1000;
       input.oninput = () => vibe.set(p.i, p.min + input.value / 1000 * (p.max - p.min));
     }
-    d.append(input); box.append(d);
+    input.title = desc || p.name;
+    d.append(input);
+    if (desc) d.append(el('div', 'help', desc));
+    box.append(d);
     wired.push({ p, input, val });
   }
   function applyValues(values) {
@@ -377,12 +512,94 @@
   // --- fixed controls ---------------------------------------------------------
   const padBox = $('pads');
   for (let p = 0; p < 16; p++) {
-    const b = el('button', 'pad' + (p === selected ? ' sel' : ''));
-    b.innerHTML = '<span class="n">' + (p + 1) + '</span><span class="t">FACTORY</span><span class="s">STOP</span><i class="bar"></i>';
-    b.onclick = () => { cmd(0x40 + p); cmd(0x30 + p); };
-    b.ondblclick = () => cmd(0x50 + p);
+    const b = el('div', 'pad' + (p === selected ? ' sel' : ''));
+    b.innerHTML = '<span class="n">PAD ' + (p + 1) + '</span><span class="note">NOTE —</span>' +
+      '<span class="file">DEFAULT</span><label class="pad-preset-control" hidden>PRESET ' +
+      '<select class="pad-preset" aria-label="Preset for pad ' + (p + 1) + '"></select></label><div class="pad-actions">' +
+      '<button class="pad-rehearse">REHEARSE</button><button class="pad-edit">EDIT PATCH</button>' +
+      '<button class="pad-load">LOAD</button>' +
+      '<button class="pad-clear danger">CLEAR</button></div>';
+    b.onclick = () => {
+      if (mode === 3) {
+        const seq = latest && latest.seq || {};
+        const pat = clamp(num($('seqPattern').value, 0), 0, 15);
+        const lane = clamp(num($('seqPadLane').value, 0), 0, 15);
+        const steps = String(seq.steps || '');
+        const on = seqBeatOn(steps, lane, p);
+        const vel = clamp(Math.round(num($('seqVel').value, 100)), 1, 127);
+        cmd(0x78, pat, lane, p, on ? 0 : vel);
+        return;
+      }
+      cmd(0x40 + p); send(0x20);
+    };
+    const rehearse = b.querySelector('.pad-rehearse');
+    const padPreset = b.querySelector('.pad-preset');
+    fillSelect(padPreset, GM_PRESET_NAMES);
+    padPreset.onchange = () => {
+      const slot = clamp(num((latest && latest.pad_slots || [])[p], p + 1) - 1, 0, 15);
+      const src = clamp(num($('patchSource').value, 0), 0, SOURCE_NAME.length - 1);
+      cmd(0x70, slot, src, clamp(Math.round(num(padPreset.value, 0)), 0, 15));
+    };
+    rehearse.title = 'Rehearse pad ' + (p + 1) + ' in the selected mode.';
+    rehearse.onclick = (e) => {
+      e.stopPropagation();
+      cmd(0x40 + p); cmd(0x30 + p);
+    };
+    const edit = b.querySelector('.pad-edit');
+    padEditButtons.push(edit);
+    edit.onclick = (e) => {
+      e.stopPropagation();
+      if (editing && editingPad === p) {
+        setEditing(false);
+        return;
+      }
+      cmd(0x40 + p);
+      setEditing(true, p);
+      $('editArea').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    };
+    const load = b.querySelector('.pad-load');
+    load.onclick = (e) => {
+      e.stopPropagation();
+      if (mode === 3) return;
+      pendingUploadKind = mode === 1 ? UP_KIT : mode === 0 ? UP_BEAT : UP_LOOP;
+      pendingUploadTarget = mode === 1
+        ? clamp(num((latest && latest.pad_slots || [])[p], p + 1) - 1, 0, 15)
+        : p;
+      $('file').accept = mode === 1
+        ? '.wav,.ogg,.flac,audio/*'
+        : mode === 0 ? '.mid,.midi' : '.wav,.mp3,.flac,.aif,.aiff,.rex,.rex2,.rx2,audio/*';
+      $('file').click();
+    };
+    b.querySelector('.pad-clear').onclick = (e) => {
+      e.stopPropagation();
+      cmd(0x7A, p);
+    };
     padBox.append(b); padEls.push(b);
   }
+  fillSelect($('seqPadLane'), KIT_NAME);
+  $('seqPadLane').onchange = () => {
+    const lane = clamp(num($('seqPadLane').value, 0), 0, 15);
+    setParam('seq_lane', lane);
+    send(0x20);
+  };
+  $('seqPadAudition').onclick = () => {
+    const lane = clamp(num($('seqPadLane').value, 0), 0, 15);
+    cmd(0x7B, lane, 112);
+  };
+  function padHintText() {
+    if (mode === 1) return 'SAMPLE: REHEARSE plays the selected sound; LOAD replaces its sample; source is global, synth presets are per pad.';
+    if (mode === 0) return 'MIDI: REHEARSE plays the pad beat; LOAD replaces its MIDI file; CLEAR restores the factory beat.';
+    if (mode === 2) return 'BEAT: REHEARSE toggles the audio loop; LOAD replaces it; CLEAR empties the loop deck.';
+    return 'SEQUENCER: each pad is one beat in a four-bar pattern. Choose a lane, then toggle beats 1–16.';
+  }
+  function setEditing(on, pad = selected) {
+    editing = !!on;
+    editingPad = editing ? pad : -1;
+    $('editArea').hidden = !editing;
+    $('bankRow').hidden = !editing;
+    padEditButtons.forEach((button, i) => button.classList.toggle('on', editing && i === editingPad));
+  }
+  setEditing(false);
 
   const keys = $('keys');
   for (let n = 36; n <= 60; n++) {
@@ -393,40 +610,15 @@
     keys.append(b);
   }
 
-  fillSelect($('patchSlot'), KIT_NAME.map((n, i) => (i + 1) + ' · ' + n));
   fillSelect($('patchSource'), SOURCE_NAME);
-  fillSelect($('patchPreset'), Array.from({ length: 16 }, (_, i) => String(i + 1)));
-  const patchGrid = $('patchGrid');
-  for (let i = 0; i < 16; i++) {
-    const b = el('button', 'patch-cell');
-    b.innerHTML = '<b>' + (i + 1) + ' · ' + KIT_NAME[i] + '</b><span>—</span>';
-    b.onclick = () => { setParam('kit_slot', i); setProgress('patch slot ' + (i + 1), -1); send(0x20); };
-    patchGrid.append(b); patchCells.push(b);
-  }
-
+  fillSelect(
+    $('loopNote'),
+    Array.from({ length: 128 }, (_, i) => midiNoteLabel(i)),
+    Array.from({ length: 128 }, (_, i) => i)
+  );
   fillSelect($('loopDeck'), Array.from({ length: 16 }, (_, i) => 'PAD ' + (i + 1)));
   fillSelect($('seqPattern'), Array.from({ length: 16 }, (_, i) => 'PATTERN ' + (i + 1)));
   fillSelect($('seqLane'), KIT_NAME);
-  const deckList = $('deckList');
-  for (let i = 0; i < 16; i++) {
-    const row = el('div', 'deck-row');
-    const n = el('span', null, String(i + 1));
-    const nm = el('span', 'nm', 'PAD ' + (i + 1));
-    const meta = el('span', null, 'empty');
-    const note = el('input'); note.type = 'number'; note.min = '0'; note.max = '127'; note.value = String(36 + i);
-    note.title = 'MIDI note for pad ' + (i + 1);
-    note.onchange = () => {
-      const v = clamp(Math.round(num(note.value, 36 + i)), 0, 127);
-      note.value = String(v); setParam('pad_note_' + (i + 1), v);
-      setProgress('pad ' + (i + 1) + ' → note ' + v, -1);
-    };
-    const play = el('button', null, 'PLAY');
-    play.onclick = () => cmd(0x76, i);
-    const clear = el('button', 'danger', 'CLR');
-    clear.onclick = () => cmd(0x72, i);
-    row.append(n, nm, meta, note, play, clear);
-    deckList.append(row); deckRows.push({ row, nm, meta, note });
-  }
 
   const seqGrid = $('seqGrid');
   seqGrid.append(el('div', 'seq-lane', ''));
@@ -458,7 +650,9 @@
     seqCells.push({ label, cells: rowCells });
   }
 
-  $('modeBtn').onclick = () => cmd(0x60);
+  $('modeButtons').querySelectorAll('button[data-mode]').forEach((button) => {
+    button.onclick = () => cmd(0x67, num(button.dataset.mode, 0));
+  });
   $('saveBtn').onclick = () => cmd(0x21);
   $('panicBtn').onclick = () => cmd(0x22);
   $('prevBtn').onclick = () => cmd(0x62);
@@ -469,14 +663,10 @@
   $('restoreBtn').onclick = () => cmd(0x50 + selected);
 
   function changePatch() {
-    const slot = num($('patchSlot').value, 0);
     const src = num($('patchSource').value, 0);
-    const preset = num($('patchPreset').value, 0);
-    cmd(0x70, slot & 15, src & 255, preset & 255);
+    cmd(0x7D, src & 255);
   }
-  $('patchSlot').onchange = () => { setParam('kit_slot', num($('patchSlot').value, 0)); send(0x20); };
   $('patchSource').onchange = changePatch;
-  $('patchPreset').onchange = changePatch;
   $('patchSave').onclick = () => cmd(0x71, 1);
   $('patchExport').onclick = () => cmd(0x71, 2);
   $('patchReload').onclick = () => cmd(0x71, 3);
@@ -492,15 +682,34 @@
     $('waveMsg').textContent = 'READING WAVEFORM · PAD ' + (slot + 1);
     send(0x74, slot & 15);
   }
+  function loopEntry(i) {
+    const loops = latest && latest.loops ? latest.loops : [];
+    const l = loops[i];
+    if (Array.isArray(l)) return { name: l[0], valid: l[1], frames: l[2], rate: l[3], playing: l[4], note: l[5] };
+    return l || {};
+  }
+  function updateLoopNote(i) {
+    $('loopNoteLabel').textContent = 'Loop trigger note · Deck ' + (i + 1);
+    if (document.activeElement !== $('loopNote'))
+      $('loopNote').value = String(clamp(num(loopEntry(i).note, 36 + i), 0, 127));
+  }
   $('loopDeck').onchange = () => {
+    const deck = num($('loopDeck').value, 0);
     wave.key = ''; wave.localEdit = false;
-    requestWave(num($('loopDeck').value, 0));
+    requestWave(deck);
+  };
+  $('loopNote').onchange = () => {
+    const deck = num($('loopDeck').value, 0);
+    const v = clamp(Math.round(num($('loopNote').value, 36 + deck)), 0, 127);
+    $('loopNote').value = String(v);
+    setParam('pad_note_' + (deck + 1), v);
+    setProgress('loop deck ' + (deck + 1) + ' → MIDI note ' + v, -1);
   };
   $('loopLoad').onclick = () => { pendingUploadKind = UP_LOOP; $('file').click(); };
   $('loopLearn').onclick = () => {
-    const b = $('loopLearn'), slot = num($('loopDeck').value, 0);
+    const b = $('loopLearn'), deck = num($('loopDeck').value, 0);
     if (b.classList.contains('on')) { cmd(0x73, 255); b.classList.remove('on'); }
-    else { cmd(0x73, slot & 15); b.classList.add('on'); }
+    else { cmd(0x73, deck & 15); b.classList.add('on'); }
   };
   $('loopToggle').onclick = () => cmd(0x76, num($('loopDeck').value, 0) & 15);
   $('loopClear').onclick = () => cmd(0x72, num($('loopDeck').value, 0) & 15);
@@ -558,66 +767,84 @@
   function applyStatus(s) {
     if (!s) return;
     latest = s;
-    mode = MODE_NAME.indexOf(String(s.mode || 'BEAT'));
+    mode = MODE_NAME.indexOf(String(s.mode || 'MIDI'));
     if (mode < 0) mode = 0;
+    if (mode === 3 && editing) setEditing(false);
     selected = clamp(num(s.pad, 1) - 1, 0, 15);
+    if (editing) editingPad = selected;
+    padEditButtons.forEach((button, i) => button.classList.toggle('on', editing && i === editingPad));
     $('mode').textContent = MODE_NAME[mode];
     $('page').textContent = String(s.page || 'SOUND');
-    $('modeBtn').textContent = 'F1 · ' + MODE_NAME[(mode + 1) % 3] + ' MODE';
-    $('modeBtn').classList.toggle('hot', mode !== 2);
+    $('padHint').textContent = padHintText();
+    $('modeButtons').querySelectorAll('button[data-mode]').forEach((button) => {
+      button.classList.toggle('on', num(button.dataset.mode, -1) === mode);
+    });
 
     const beats = s.beats || [], positions = s.positions || [], playing = s.playing || [];
+    const samples = s.samples || [], padNotes = s.pad_notes || [], padSlots = s.pad_slots || [];
+    const patches = s.patches || [];
+    const src = clamp(num(s.source, 0), 0, SOURCE_NAME.length - 1);
+    const seq = s.seq || {};
+    const seqLane = clamp(num(seq.lane, 1) - 1, 0, 15);
+    const seqSteps = String(seq.steps || '');
+    const seqPosBeat = clamp(num(seq.position_beat, 1) - 1, 0, 15);
+    $('seqPadControls').hidden = mode !== 3;
+    $('kitFields').hidden = mode !== 1;
+    padBox.classList.toggle('sequencer', mode === 3);
+    $('seqPadLane').value = String(seqLane);
     const queued = num(s.queued, 0) - 1;
     padEls.forEach((el, i) => {
-      el.classList.toggle('sel', i === selected);
-      el.classList.toggle('play', !!num(playing[i], 0));
-      el.classList.toggle('queued', i === queued);
-      el.querySelector('.t').textContent = String(beats[i] || 'FACTORY');
-      const state = i === queued ? 'QUEUED' : num(playing[i], 0) ? 'PLAY' : 'STOP';
-      el.querySelector('.s').textContent = state + ' · ' + Math.round(num(positions[i], 0)) + '%';
-      el.querySelector('.bar').style.width = clamp(num(positions[i], 0), 0, 100) + '%';
+      const stepOn = mode === 3 && seqBeatOn(seqSteps, seqLane, i);
+      el.classList.toggle('sel', mode !== 3 && i === selected);
+      el.classList.toggle('play', mode === 0 && !!num(playing[i], 0));
+      el.classList.toggle('queued', mode === 0 && i === queued);
+      el.classList.toggle('seq-on', stepOn);
+      el.classList.toggle('seq-pos', mode === 3 && !!num(seq.playing, 0) && i === seqPosBeat);
+      el.querySelector('.n').textContent = 'PAD ' + (i + 1);
+      const note = Math.round(num(padNotes[i], 36 + i));
+      el.querySelector('.note').textContent = mode === 3 ? midiTone(note) : midiNoteLabel(note);
+      const slot = clamp(num(padSlots[i], i + 1) - 1, 0, 15);
+      const padPreset = el.querySelector('.pad-preset');
+      const rehearse = el.querySelector('.pad-rehearse');
+      const load = el.querySelector('.pad-load');
+      const padActions = el.querySelector('.pad-actions');
+      rehearse.hidden = mode === 3;
+      load.hidden = mode === 3;
+      el.querySelector('.note').hidden = false;
+      el.querySelector('.file').hidden = mode === 3;
+      padActions.hidden = mode === 3;
+      const showPreset = mode === 1 && src !== 0;
+      el.querySelector('.pad-preset-control').hidden = !showPreset;
+      el.classList.toggle('has-presets', showPreset);
+      padPreset.value = String(clamp(num(Array.isArray(patches[slot]) ? patches[slot][1] : 0, 0), 0, 15));
+      if (mode === 0) el.querySelector('.file').textContent = String(beats[i] || 'FACTORY BEAT');
+      else if (mode === 1) el.querySelector('.file').textContent = String(samples[slot] || 'BUILT-IN SAMPLE');
+      else if (mode === 2) {
+        const loop = loopEntry(i);
+        el.querySelector('.file').textContent = num(loop.valid, 0) ? String(loop.name || 'LOADED LOOP') : 'EMPTY LOOP';
+      } else if (mode === 3) el.querySelector('.file').textContent = 'LANE ' + (seqLane + 1) + ' · ' + KIT_NAME[seqLane];
     });
 
-    const patches = s.patches || [];
-    patchCells.forEach((el, i) => {
-      const p = Array.isArray(patches[i]) ? patches[i] : [num((patches[i] || {}).src, 0), 0, (patches[i] || {}).name];
-      el.classList.toggle('sel', i === clamp(num(s.slot, 1) - 1, 0, 15));
-      el.querySelector('span').textContent = SOURCE_NAME[clamp(num(p[0], 0), 0, 4)] +
-        ' · P' + (clamp(num(p[1], 0), 0, 15) + 1) + ' · ' + String(p[2] || '—');
-    });
-    const slot = clamp(num(s.slot, 1) - 1, 0, 15);
-    const src = clamp(num(s.source, 0), 0, SOURCE_NAME.length - 1);
     const preset = clamp(num(s.preset, 0), 0, 15);
+    const slot = clamp(num(s.slot, 1) - 1, 0, 15);
     const patchName = Array.isArray(patches[slot]) ? String(patches[slot][2] || '') : '';
     const padSlot = clamp(num(s.pad_slot, s.slot), 1, 16) - 1;
     const padNote = Math.round(num(s.pad_note, 0));
-    $('patchSlot').value = String(slot);
     $('patchSource').value = String(src);
-    $('patchPreset').value = String(preset);
     $('patchName').textContent = 'PAD ' + (selected + 1) + (padNote ? ' · MIDI ' + padNote : '') +
       ' → ' + KIT_NAME[padSlot] + ' · SLOT ' + (slot + 1) + ' ' + KIT_NAME[slot] +
-      ' · ' + SOURCE_NAME[src] + ' · PRESET ' + (preset + 1) + (patchName ? ' · ' + patchName : '');
+      ' · ' + SOURCE_NAME[src] + ' · ' + GM_PRESET_NAMES[preset] + (patchName ? ' · ' + patchName : '');
 
-    const loops = s.loops || [], deck = clamp(num($('loopDeck').value, 0), 0, 15);
-    const loopOf = (i) => {
-      const l = loops[i];
-      if (Array.isArray(l)) return { name: l[0], valid: l[1], frames: l[2], rate: l[3], playing: l[4], note: l[5] };
-      return l || {};
-    };
+    const deck = clamp(num($('loopDeck').value, 0), 0, 15);
+    const deckLoop = loopEntry(deck);
+    const deckFrames = num(deckLoop.frames, 0), deckRate = num(deckLoop.rate, 48000) || 48000;
     $('loopLearn').classList.toggle('on', num(s.learn, 0) === deck + 1);
-    deckRows.forEach((row, i) => {
-      const l = loopOf(i);
-      const frames = num(l.frames, 0), rate = num(l.rate, 48000) || 48000;
-      row.nm.textContent = String(l.name || ('PAD ' + (i + 1)));
-      row.meta.textContent = num(l.valid, 0)
-        ? frames + 'f · ' + (frames / rate).toFixed(1) + 's'
-        : 'empty';
-      row.row.classList.toggle('sel', i === deck);
-      row.row.classList.toggle('play', !!num(l.playing, 0));
-      row.row.classList.toggle('queued', i === queued);
-      if (document.activeElement !== row.note) row.note.value = String(clamp(num(l.note, 36 + i), 0, 127));
-    });
-    const deckLoop = loopOf(deck);
+    updateLoopNote(deck);
+    $('loopState').textContent = num(deckLoop.valid, 0)
+      ? 'Deck ' + (deck + 1) + ' · ' + String(deckLoop.name || ('PAD ' + (deck + 1))) + ' · ' +
+        deckFrames + 'f · ' + (deckFrames / deckRate).toFixed(1) + 's' +
+        (deck === queued ? ' · QUEUED' : num(deckLoop.playing, 0) ? ' · PLAYING' : ' · STOPPED')
+      : 'Deck ' + (deck + 1) + ' · empty · load audio or drop a loop ZIP';
     if (num(deckLoop.valid, 0) && num(deckLoop.frames, 0) > 0) {
       const frames = num(deckLoop.frames, 0);
       const crop = s.crop || [];
@@ -642,7 +869,6 @@
       }
     }
 
-    const seq = s.seq || {};
     const pat = clamp(num(seq.pattern, 1) - 1, 0, 15);
     const lane = clamp(num(seq.lane, 1) - 1, 0, 15);
     const bank = clamp(num(seq.bank, Math.floor(lane / 8) + 1), 1, 2) - 1;
@@ -1116,7 +1342,7 @@
     send(0x12);
     await waitForIdle('commit ' + name, 25000);
   }
-  async function runUpload(files, forceKind) {
+  async function runUpload(files, forceKind, targetSlot) {
     if (uploading) { setProgress('an upload is already running', -1); return; }
     uploading = true;
     try {
@@ -1137,7 +1363,8 @@
       const hasMidi = entries.some((x) => /\.(mid|midi)$/i.test(baseOf(x.name)));
       const hasWav = entries.some((x) => /\.wav$/i.test(baseOf(x.name)));
       const declared = packageType(manifest && (manifest.type || manifest.kind || manifest.package));
-      const type = forceKind === UP_LOOP ? 'loop' : declared ||
+      const type = forceKind === UP_LOOP ? 'loop' : forceKind === UP_BEAT ? 'midi' :
+        forceKind === UP_KIT ? 'kit' : declared ||
         (hasMidi && !hasWav ? 'midi' : hasWav ? 'kit' : 'mixed');
       const padMap = mergedMap(manifest, ['pad']);
       const slotMap = mergedMap(manifest, ['slot', 'kit']);
@@ -1152,8 +1379,9 @@
         const base = baseOf(name);
         if (isLoopFile(base) && (type === 'loop')) {
           if (entry.data.length > MAX_UPLOAD) throw new Error(base + ': exceeds the 4 MB loop limit');
-          let pad = -1;
-          for (const [p, file] of loopMap) if (file.toLowerCase() === base.toLowerCase()) { pad = p; break; }
+          let pad = targetSlot >= 0 ? targetSlot : -1;
+          if (pad < 0) for (const [p, file] of loopMap)
+            if (file.toLowerCase() === base.toLowerCase()) { pad = p; break; }
           if (pad < 0 && loopMap.size) continue;
           if (pad < 0) pad = padFor(base, deckState);
           queue.push({ name: base, data: entry.data, kind: UP_LOOP, slot: pad,
@@ -1163,19 +1391,21 @@
         if (/\.(mid|midi)$/i.test(base)) {
           if (type === 'kit' || type === 'loop') continue;
           if (entry.data.length > MAX_UPLOAD) throw new Error(base + ': MIDI file is too big');
-          let pad = -1;
-          for (const [p, file] of padMap) if (file.toLowerCase() === base.toLowerCase()) { pad = p; break; }
+          let pad = targetSlot >= 0 ? targetSlot : -1;
+          if (pad < 0) for (const [p, file] of padMap)
+            if (file.toLowerCase() === base.toLowerCase()) { pad = p; break; }
           if (pad < 0 && padMap.size) continue;
           if (pad < 0) pad = padFor(base, padState);
           queue.push({ name: base, data: entry.data, kind: UP_BEAT, slot: pad,
                        quiet: !!entry.fromZip, label: 'P' + (pad + 1) });
-        } else if (/\.wav$/i.test(base)) {
+        } else if (/\.(wav|ogg|flac)$/i.test(base)) {
           if (type === 'midi') continue;
           if (entry.data.length > MAX_ENTRY_BYTES) throw new Error(base + ': exceeds the 24 MB per-file limit');
           const data = await toFirmwareWav(entry.data, base);
           if (data.length > MAX_UPLOAD) throw new Error(base + ': sample is too big for a kit slot');
-          let slot = -1;
-          for (const [s, file] of slotMap) if (file.toLowerCase() === base.toLowerCase()) { slot = s; break; }
+          let slot = targetSlot >= 0 ? targetSlot : -1;
+          if (slot < 0) for (const [s, file] of slotMap)
+            if (file.toLowerCase() === base.toLowerCase()) { slot = s; break; }
           if (slot < 0 && slotMap.size) continue;
           if (slot < 0) {
             slot = kitSlotFor(base, counts);
@@ -1201,6 +1431,7 @@
     } finally {
       uploading = false;
       pendingUploadKind = 0;
+      pendingUploadTarget = -1;
     }
   }
 
@@ -1212,9 +1443,10 @@
   fileInput.onchange = () => {
     const list = [...(fileInput.files || [])];
     const kind = pendingUploadKind;
+    const target = pendingUploadTarget;
     fileInput.value = '';
-    if (list.length) runUpload(list, kind);
-    else pendingUploadKind = 0;
+    if (list.length) runUpload(list, kind, target);
+    else { pendingUploadKind = 0; pendingUploadTarget = -1; }
   };
   for (const type of ['dragenter', 'dragover']) {
     drop.addEventListener(type, (e) => {
@@ -1231,8 +1463,9 @@
     drop.classList.remove('over');
     const list = [...((e.dataTransfer && e.dataTransfer.files) || [])];
     const kind = pendingUploadKind;
-    if (list.length) runUpload(list, kind);
-    else pendingUploadKind = 0;
+    const target = pendingUploadTarget;
+    if (list.length) runUpload(list, kind, target);
+    else { pendingUploadKind = 0; pendingUploadTarget = -1; }
   });
 
   drawWave();

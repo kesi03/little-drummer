@@ -2,13 +2,15 @@
 /*
  * LITTLE DRUMMER – a drum machine built with VIBE FM SDK 29.
  *
- *   BEAT mode (default): each of the 16 pads holds one Standard MIDI File beat,
+ *   MIDI mode (default): each of the 16 pads holds one Standard MIDI File beat,
  *                        loaded from host media or dropped onto the host window.
  *                        Pressing a pad toggles that beat; a beat plays the kit.
  *                        Another pad waits for the playing beat to reach its
  *                        loop end, then takes over from frame zero.
- *   DRUM mode:            pressing a pad (or any MIDI note / keyboard key) hits
- *                        the loaded drum kit directly. Press F1 to switch modes.
+ *   SAMPLE mode:          pressing a pad (or any MIDI note / keyboard key) hits
+ *                        the loaded drum kit directly.
+ *   BEAT mode:            pads toggle audio loop decks.
+ *   SEQUENCER mode:       pads select sequencer lanes.
  *
  * Kits are WAV samples read from host media into 16 GM drum slots; a synthesised
  * fallback kit means keys, pads and the four built-in beats work immediately.
@@ -50,14 +52,17 @@ enum {
   P_PAD_SOURCE, P_PAD_PRESET, P_LOOP_GAIN, P_LOOP_FADE, P_LOOP_RATE,
   P_LOOP_SYNC, P_SEQ_PATTERN, P_SEQ_LANE, P_SEQ_STEP, P_SEQ_VELOCITY,
   P_CROP_START, P_CROP_END, P_PAD_NOTE0,
-  P_COUNT = P_PAD_NOTE0 + LD_PADS
+  P_PAD_LANE0 = P_PAD_NOTE0 + LD_PADS,
+  P_SEQ_LANE_ENABLE0 = P_PAD_LANE0 + LD_PADS,
+  P_COUNT = P_SEQ_LANE_ENABLE0 + LD_SEQ_LANES
 };
 
-static const char *const MODE_CHOICES[3] = { "BEAT", "DRUM", "LOOP" };
+static const char *const MODE_CHOICES[4] = { "MIDI", "SAMPLE", "BEAT", "SEQUENCER" };
 static const char *const SYNC_CHOICES[2] = { "FILE", "DAW" };
 static const char *const SOURCE_CHOICES[5] = { "SAMPLE", "SYNTH", "DX2", "DX6", "OPL3" };
 static const char *const LOOP_SYNC_CHOICES[3] = { "OFF", "BEAT", "BAR" };
-static const char *const PATCH_CHOICES[16] = {
+static const char *const ENABLE_CHOICES[2] = { "OFF", "ON" };
+static const char *const PATTERN_CHOICES[16] = {
   "1", "2", "3", "4", "5", "6", "7", "8",
   "9", "10", "11", "12", "13", "14", "15", "16"
 };
@@ -70,7 +75,7 @@ static const char *const PAD_CHOICES[16] = {
 #define PE(i,n,mi,ma,de,u,st,ch) { i,n,mi,ma,de,u,st,ch }
 static vibe_param PARAMS[P_COUNT] = {
   PV("volume", "Volume", 0.0f, 1.5f, 0.9f, ""),
-  PE("pad_mode", "Pads", 0.0f, 2.0f, 0.0f, "", 3, MODE_CHOICES),
+  PE("pad_mode", "Pads", 0.0f, 3.0f, 0.0f, "", 4, MODE_CHOICES),
   PE("selected_pad", "Pad", 0.0f, 15.0f, 0.0f, "", 16, PAD_CHOICES),
   PE("kit_slot", "Kit slot", 0.0f, 15.0f, 0.0f, "", 16, LD_KIT_NAME),
   PV("tempo", "Tempo", 40.0f, 240.0f, 112.0f, "BPM"),
@@ -85,12 +90,12 @@ static vibe_param PARAMS[P_COUNT] = {
   PV("width", "Width", 0.0f, 1.0f, 0.35f, ""),
   PE("tempo_sync", "Tempo source", 0.0f, 1.0f, 1.0f, "", 2, SYNC_CHOICES),
   PE("pad_source", "Kit sound", 0.0f, 4.0f, 0.0f, "", 5, SOURCE_CHOICES),
-  PE("pad_preset", "Preset", 0.0f, 15.0f, 0.0f, "", 16, PATCH_CHOICES),
+  PE("pad_preset", "Preset", 0.0f, 15.0f, 0.0f, "", 16, LD_GM_KIT_NAME),
   PV("loop_gain", "Loop level", 0.0f, 1.5f, 0.9f, ""),
   PV("loop_fade", "Loop fade", 0.002f, 0.5f, 0.03f, "s"),
   PV("loop_rate", "Loop rate", 0.25f, 4.0f, 1.0f, "x"),
   PE("loop_sync", "Loop sync", 0.0f, 2.0f, 0.0f, "", 3, LOOP_SYNC_CHOICES),
-  PE("seq_pattern", "Pattern", 0.0f, 15.0f, 0.0f, "", 16, PATCH_CHOICES),
+  PE("seq_pattern", "Pattern", 0.0f, 15.0f, 0.0f, "", 16, PATTERN_CHOICES),
   PE("seq_lane", "Lane", 0.0f, 15.0f, 0.0f, "", 16, LD_KIT_NAME),
   PV("seq_step", "Beat", 0.0f, 15.0f, 0.0f, ""),
   PV("seq_velocity", "Velocity", 1.0f, 127.0f, 100.0f, ""),
@@ -102,6 +107,10 @@ static vibe_param PARAMS[P_COUNT] = {
  * their permanent string ids are pad_note_1 ... pad_note_16. */
 static char note_id[LD_PADS][16], note_name[LD_PADS][16];
 static const char *note_id_p[LD_PADS], *note_name_p[LD_PADS];
+static char lane_id[LD_PADS][16], lane_name[LD_PADS][24];
+static char lane_enable_id[LD_SEQ_LANES][24], lane_enable_name[LD_SEQ_LANES][24];
+static const char *lane_id_p[LD_PADS], *lane_name_p[LD_PADS];
+static const char *lane_enable_id_p[LD_SEQ_LANES], *lane_enable_name_p[LD_SEQ_LANES];
 static void audio_trigger(int note, int vel, float pan);
 static void service_wave(void);
 static int scpy(char *d, const char *s, int max);
@@ -116,7 +125,7 @@ static const char *GROUPS[P_COUNT] = {
 };
 
 static const vibe_card CARDS[] = {
-  { "PADS", 5, "16 beat / loop slots · F1 switches BEAT / DRUM / LOOP" },
+  { "PADS", 5, "16 pads · F1 switches MIDI / SAMPLE / BEAT / SEQ" },
   { "KIT", 4, "Load WAVs, pick SAMPLE / SYNTH / DX2 / DX6 / OPL3 per slot" },
   { "BEAT", 7, "Load a .mid onto a pad, then press it" },
   { "FX", 6, "Tape, comp, phase, chorus, tone" },
@@ -126,9 +135,9 @@ static const vibe_card CARDS[] = {
 };
 
 static const char *const HELP[] = {
-  "KEYS", "DRUM: hit the kit · LOOP: learned notes fire loop decks",
-  "PADS", "BEAT: toggle · DRUM: hit kit · LOOP: toggle deck, next waits for end",
-  "F1", "BEAT / DRUM / LOOP mode", "F2", "load file / in SEQ: pattern to pad",
+  "KEYS", "SAMPLE: hit the kit · MIDI / BEAT: trigger pads by note",
+  "PADS", "MIDI: toggle beat · SAMPLE: hit kit · BEAT: toggle loop · SEQ: select lane",
+  "F1", "MIDI / SAMPLE / BEAT / SEQUENCER mode", "F2", "load file / in SEQ: pattern to pad",
   "F3", "play selected / on LOOP: note learn", "F4", "stop all / on LOOP: clear deck",
   "F5", "save state, patches and sequencer", "F6", "next page",
   "K1-K6", "SOUND · KIT · BEAT · LOOP · FX · SEQ", "E1-E4", "the four values on screen",
@@ -179,6 +188,8 @@ static ld_beat beats[LD_BEAT_BUFS][LD_PADS];
 static int ui_page, help, draw_tick, status_pending, seq_arm;
 static int pad_flash[LD_PADS], last_hit[LD_PADS], meter_l, meter_r;
 static char beat_name[LD_PADS][44];
+static char kit_file_name[LD_KITS][48];
+static int sample_reset_slot = -1;
 static int learn_slot = -1;                  /* LOOP page: next note is assigned */
 static int loop_dec_active, loop_zip_active;  /* incremental loop decode / ZIP import */
 static int wave_ready, wave_msg_len, wave_msg_pending;
@@ -206,7 +217,20 @@ static int loop_mode(void)
   int m = (int)(q1000(P_PAD_MODE) + 0.5f);
   return m == 2;
 }
+static int seq_mode(void)
+{
+  int m = (int)(q1000(P_PAD_MODE) + 0.5f);
+  return m == 3;
+}
 static int param_i(int i) { return (int)(q1000(i) + 0.5f); }
+static int pad_instrument_lane(int pad)
+{
+  int lane;
+  if (pad < 0 || pad >= LD_PADS) return 0;
+  lane = seq_mode() ? param_i(P_PAD_LANE0 + pad) :
+         ld_kit_slot_for_note(ld_kit_pad_note(pad));
+  return lane < 0 || lane >= LD_SEQ_LANES ? 0 : lane;
+}
 static int param_is_int(int p)
 {
   return p == P_TEMPO || p == P_SELECT_PAD || p == P_KIT_SLOT ||
@@ -279,13 +303,18 @@ static void set_param(int i, float v, int from_host)
   aset(&pv[i], scaled(v));
   if (i == P_SELECT_PAD) {
     /* Pads are the short way to a kit slot: selecting one targets its patch. */
-    int slot = ld_kit_slot_for_note(ld_kit_pad_note(param_i(P_SELECT_PAD)));
-    if (slot < 0 || slot >= LD_PATCH_SLOTS) slot = 0;
+    int slot = pad_instrument_lane(param_i(P_SELECT_PAD));
     if (param_i(P_KIT_SLOT) != slot) {
       aset(&pv[P_KIT_SLOT], scaled((float)slot));
       vibe_param_set(P_KIT_SLOT, (float)slot);
     }
+    if (seq_mode()) set_param(P_SEQ_LANE, (float)slot, 0);
     sync_patch_params();
+  } else if (i >= P_PAD_LANE0 && i < P_SEQ_LANE_ENABLE0 &&
+             seq_mode() && i - P_PAD_LANE0 == selpad()) {
+    int lane = param_i(i);
+    set_param(P_SEQ_LANE, (float)lane, 0);
+    set_param(P_KIT_SLOT, (float)lane, 0);
   } else if (i == P_KIT_SLOT) {
     sync_patch_params();
   }
@@ -1026,6 +1055,7 @@ static void step_media(void)
       if (r == 0) {
         rstate = R_IDLE;
         ld_kit_sample_commit(load_slot, wav_frames, wav_rate, wav_ch);
+        scpy(kit_file_name[load_slot], load_name, sizeof kit_file_name[load_slot]);
         set_status(zactive ? "kit ZIP entry loaded" : "drum sample loaded");
         if (zactive) zchoose_next();
         break;
@@ -1036,6 +1066,7 @@ static void step_media(void)
       if (zactive && !zrem) {
         rstate = R_IDLE;
         ld_kit_sample_commit(load_slot, wav_frames, wav_rate, wav_ch);
+        scpy(kit_file_name[load_slot], load_name, sizeof kit_file_name[load_slot]);
         set_status("kit ZIP entry loaded");
         zchoose_next();
         break;
@@ -1142,6 +1173,7 @@ static void upload_finish(void)
     wav_frames = 0; wav_carry_n = 0;
     wav_bytes_to_floats(up_slot, up_data + (int)wav_skip, up_len - (int)wav_skip);
     ld_kit_sample_commit(up_slot, wav_frames, wav_rate, wav_ch);
+    scpy(kit_file_name[up_slot], up_name, sizeof kit_file_name[up_slot]);
     set_status("kit WAV loaded"); status_pending = 1;
   } else if (up_kind == UP_BEAT) {
     ld_beat tmp;
@@ -1166,6 +1198,21 @@ static void work(void)
   /* Every state machine here is bounded: no media, decode or scan work in the
    * audio flow, and no draw call does more than a couple of small steps. */
   bn_loops_publish_step();
+  if (sample_reset_slot >= 0) {
+    int slot = sample_reset_slot;
+    int r = ld_kit_sample_factory(slot);
+    if (r > 0) {
+      scpy(kit_file_name[slot], "DEFAULT ", sizeof kit_file_name[slot]);
+      scat(kit_file_name[slot], LD_KIT_NAME[slot], sizeof kit_file_name[slot]);
+      sample_reset_slot = -1;
+      set_status("built-in sample restored");
+      status_pending = 1;
+    } else if (r < 0) {
+      sample_reset_slot = -1;
+      set_status("sample reset failed");
+      status_pending = 1;
+    }
+  }
   ld_patch_poll();
   ld_patch_media_poll();
   loop_decode_work();
@@ -1205,6 +1252,7 @@ static void load_state(void)
   int old_count = 15;                    /* shipped 1.3.2 had parameters 0..14 */
   if (n < (old_count + 4) * (int)sizeof(int) || buf[0] != 0x4c445231) return;
   if (n >= (P_COUNT + 4) * (int)sizeof(int)) old_count = P_COUNT;
+  else if (n >= (P_PAD_LANE0 + 4) * (int)sizeof(int)) old_count = P_PAD_LANE0;
   for (i = 0; i < old_count; i++) {
     int v = buf[i + 1];
     if (v >= scaled(PARAMS[i].min) && v <= scaled(PARAMS[i].max)) aset(&pv[i], v);
@@ -1349,9 +1397,8 @@ static void seq_pad_hit(int pad, int vel)
 {
   int note, lane;
   if (pad < 0 || pad >= LD_PADS) return;
-  note = ld_kit_pad_note(pad);
-  lane = ld_kit_slot_for_note(note);
-  if (lane < 0 || lane >= LD_SEQ_LANES) lane = 0;
+  lane = pad_instrument_lane(pad);
+  note = LD_KIT_NOTE[lane];
   if (vel < 1 || vel > 127) vel = 112;
   set_param(P_SELECT_PAD, (float)pad, 0);
   set_param(P_SEQ_LANE, (float)lane, 0);
@@ -1383,6 +1430,8 @@ static void pad_action(int pad)
     pad_flash[pad] = 10;
   } else if (loop_mode()) {
     loop_toggle(pad);
+  } else if (seq_mode()) {
+    set_param(P_SEQ_LANE, (float)pad_instrument_lane(pad), 0);
   } else {
     /* The audio flow owns the playing state: it stops this pad, queues the
      * pad, or starts it at once, depending on what is playing right now. */
@@ -1422,19 +1471,54 @@ static void clear_pad(int pad)
   }
   set_status("pad restored to a built-in beat");
 }
-static void toggle_mode(void)
+static void clear_seq_lane(int pad)
 {
-  int m = (int)(q1000(P_PAD_MODE) + 0.5f);
+  int pat = param_i(P_SEQ_PATTERN), lane, step;
+  if (pad < 0 || pad >= LD_PADS) return;
+  lane = pad_instrument_lane(pad);
+  for (step = 0; step < LD_SEQ_STEPS; step++) ld_seq_set(pat, lane, step, 0);
+  set_param(P_SEQ_LANE, (float)lane, 0);
+  set_status("sequencer lane cleared");
+  status_pending = 1;
+}
+static void clear_mode_pad(int pad)
+{
+  int mode = param_i(P_PAD_MODE), slot;
+  if (pad < 0 || pad >= LD_PADS) return;
+  if (mode == 0) clear_pad(pad);
+  else if (mode == 1) {
+    slot = ld_kit_slot_for_note(ld_kit_pad_note(pad));
+    if (slot < 0 || slot >= LD_KITS || sample_reset_slot >= 0) {
+      set_status("sample reset busy");
+      status_pending = 1;
+      return;
+    }
+    sample_reset_slot = slot;
+    ld_kit_sample_begin(slot);
+    set_status("restoring built-in sample");
+    status_pending = 1;
+  } else if (mode == 2) {
+    loop_clear(pad);
+  } else {
+    clear_seq_lane(pad);
+  }
+}
+static void set_pad_mode(int mode)
+{
+  static const char *const names[4] = { "MIDI", "SAMPLE", "BEAT", "SEQUENCER" };
+  if (mode < 0 || mode > 3) return;
   stop_all();
   ld_seq_stop();
   bn_loop_stop_all();
   seq_arm = 0;
-  m = (m + 1) % 3;
-  set_param(P_PAD_MODE, (float)m, 0);
-  set_status(m == 0 ? "BEAT: pads toggle MIDI files" :
-             m == 1 ? "DRUM: pads and MIDI hit the kit" :
-                      "LOOP: pads toggle BEAT-NICK decks");
+  set_param(P_PAD_MODE, (float)mode, 0);
+  set_status(names[mode]);
   status_pending = 1;
+}
+static void toggle_mode(void)
+{
+  int mode = (param_i(P_PAD_MODE) + 1) % 4;
+  set_pad_mode(mode);
 }
 static void next_page(int d)
 {
@@ -1513,6 +1597,7 @@ static void handle_editor(int n)
     case 0x64: ui_page = UI_BEAT; refresh_labels(); break;
     case 0x65: ui_page = UI_LOOP; refresh_labels(); break;
     case 0x66: ui_page = UI_SEQ; refresh_labels(); break;
+    case 0x67: if (n >= 2) set_pad_mode(b[1]); break;
 
     /* Patch bank: pick a source and factory preset for one kit slot. */
     case 0x70: {
@@ -1532,6 +1617,30 @@ static void handle_editor(int n)
       status_pending = 1;
       break;
     }
+    case 0x7C: {
+      int src, preset;
+      if (n < 3) break;
+      src = b[1] < LD_SRC_N ? b[1] : LD_SRC_SAMPLE;
+      preset = b[2] < 16 ? b[2] : 0;
+      ld_patch_set_factory_all(src, preset);
+      aset(&pv[P_PAD_SOURCE], scaled((float)src));
+      aset(&pv[P_PAD_PRESET], scaled((float)preset));
+      vibe_param_set(P_PAD_SOURCE, (float)src);
+      vibe_param_set(P_PAD_PRESET, (float)preset);
+      set_status("kit sound applied to all pads");
+      status_pending = 1;
+      break;
+    }
+    case 0x7D:
+      if (n >= 2) {
+        int src = b[1] < LD_SRC_N ? b[1] : LD_SRC_SAMPLE;
+        ld_patch_set_source_all(src);
+        aset(&pv[P_PAD_SOURCE], scaled((float)src));
+        vibe_param_set(P_PAD_SOURCE, (float)src);
+        set_status("sound source applied to all pads");
+        status_pending = 1;
+      }
+      break;
     case 0x71: {
       int mode = n > 1 ? b[1] : 1;
       if (mode == 2) { ld_patch_media_export(); set_status("exporting patches.ldp"); }
@@ -1614,6 +1723,14 @@ static void handle_editor(int n)
       }
       break;
     }
+    case 0x7A: if (n >= 2) clear_mode_pad(b[1] & 15); break;
+    case 0x7B:
+      if (n >= 2 && b[1] < LD_SEQ_LANES) {
+        int lane = b[1], vel = n >= 3 ? b[2] : 112;
+        if (vel < 1) vel = 1;
+        post(Q_NOTE, LD_KIT_NOTE[lane], vel);
+      }
+      break;
     default:
       if (b[0] >= 0x30 && b[0] < 0x40) pad_action(b[0] - 0x30);
       else if (b[0] >= 0x40 && b[0] < 0x50) set_param(P_SELECT_PAD, (float)(b[0] - 0x40), 0);
@@ -1692,7 +1809,7 @@ static void build_status(void)
   j_raw("{\"page\":");
   j_str(PAGE_NAME[ui_page]);
   j_raw(",\"mode\":");
-  j_str(loop_mode() ? "LOOP" : drum_mode() ? "DRUM" : "BEAT");
+  j_str(seq_mode() ? "SEQUENCER" : loop_mode() ? "BEAT" : drum_mode() ? "SAMPLE" : "MIDI");
   j_raw(",\"pad\":"); j_num(selpad() + 1);
   j_raw(",\"slot\":"); j_num(slot + 1);
   j_raw(",\"source\":"); j_num(src);
@@ -1708,6 +1825,32 @@ static void build_status(void)
   for (i = 0; i < LD_PADS; i++) {
     if (i) j_raw(",");
     j_strn(beat_name[i], 22);
+  }
+  j_raw("],\"samples\":[");
+  for (i = 0; i < LD_KITS; i++) {
+    if (i) j_raw(",");
+    j_strn(kit_file_name[i], 44);
+  }
+  j_raw("],\"pad_notes\":[");
+  for (i = 0; i < LD_PADS; i++) {
+    if (i) j_raw(",");
+    j_num(ld_kit_pad_note(i));
+  }
+  j_raw("],\"pad_slots\":[");
+  for (i = 0; i < LD_PADS; i++) {
+    int s = ld_kit_slot_for_note(ld_kit_pad_note(i));
+    if (i) j_raw(",");
+    j_num(s >= 0 && s < LD_KITS ? s + 1 : 1);
+  }
+  j_raw("],\"pad_lanes\":[");
+  for (i = 0; i < LD_PADS; i++) {
+    if (i) j_raw(",");
+    j_num(param_i(P_PAD_LANE0 + i) + 1);
+  }
+  j_raw("],\"lane_enabled\":[");
+  for (i = 0; i < LD_SEQ_LANES; i++) {
+    if (i) j_raw(",");
+    j_num(param_i(P_SEQ_LANE_ENABLE0 + i));
   }
   j_raw("],\"positions\":[");
   for (i = 0; i < LD_PADS; i++) {
@@ -1805,11 +1948,14 @@ static void handle_f_key(int k)
         status_pending = 1;
       } else if (ui_page == UI_SEQ) seq_toggle();
       else if (drum_mode()) post(Q_NOTE, ld_kit_pad_note(selpad()), 112);
+      else if (seq_mode()) seq_toggle();
+      else if (loop_mode()) loop_toggle(selpad());
       else start_pad(selpad());
       break;
     case 3:
       if (ui_page == UI_LOOP) loop_clear(selpad());
       else if (ui_page == UI_SEQ) seq_from_pad();
+      else if (seq_mode()) clear_seq_lane(selpad());
       else stop_all();
       break;
     case 4: save_all(); break;
@@ -1845,16 +1991,29 @@ void vibe_on_event(const vibe_event *e)
     case VIBE_EV_NOTE:
       if (!e->down) return;
       if (learn_slot >= 0) { learn_capture((int)e->id); return; }
-      if (loop_mode()) { loop_toggle(note_to_pad((int)e->id)); return; }
-      if (seq_arm && ui_page == UI_SEQ)
+      if (seq_arm && ui_page == UI_SEQ) {
         seq_record_note((int)e->id, (int)(e->value * 127.0f));
+        post(Q_NOTE, e->id, (int)(e->value * 127.0f));
+        return;
+      }
+      if (loop_mode() || param_i(P_PAD_MODE) == 0) {
+        pad_action(note_to_pad((int)e->id));
+        return;
+      }
       post(Q_NOTE, e->id, (int)(e->value * 127.0f));
       return;
     case VIBE_EV_MIDI:
       if ((e->midi[0] & 0xf0) == 0x90 && e->midi[2] > 0) {
         if (learn_slot >= 0) { learn_capture(e->midi[1]); return; }
-        if (loop_mode()) { loop_toggle(note_to_pad(e->midi[1])); return; }
-        if (seq_arm && ui_page == UI_SEQ) seq_record_note(e->midi[1], e->midi[2]);
+        if (seq_arm && ui_page == UI_SEQ) {
+          seq_record_note(e->midi[1], e->midi[2]);
+          post(Q_NOTE, e->midi[1], e->midi[2]);
+          return;
+        }
+        if (loop_mode() || param_i(P_PAD_MODE) == 0) {
+          pad_action(note_to_pad(e->midi[1]));
+          return;
+        }
         post(Q_NOTE, e->midi[1], e->midi[2]);
       }
       return;
@@ -1956,6 +2115,8 @@ void vibe_on_event(const vibe_event *e)
       }
       if (e->id == VB_PLAY) {
         if (drum_mode()) post(Q_NOTE, ld_kit_pad_note(selpad()), 120);
+        else if (seq_mode()) seq_toggle();
+        else if (loop_mode()) loop_toggle(selpad());
         else start_pad(selpad());
         return;
       }
@@ -2021,7 +2182,8 @@ static void audio_trigger(int note, int vel, float pan)
   if (p->src == LD_SRC_DX2) ld_fm_trigger(slot, note, vel, 0, &p->dx2);
   else if (p->src == LD_SRC_DX6) ld_fm_trigger(slot, note, vel, 1, &p->dx6);
   else if (p->src == LD_SRC_OPL3) ld_opl_trigger(slot, note, vel, &p->opl);
-  else ld_kit_trigger(note, vel, pan);   /* SAMPLE and SYNTH use the kit */
+  else if (p->src == LD_SRC_SYNTH) ld_kit_trigger_synth(note, vel, pan);
+  else ld_kit_trigger(note, vel, pan);   /* SAMPLE keeps the loaded/factory hit */
 }
 
 /* BEAT-NICK handoff: pressing the playing pad stops it now; pressing another
@@ -2080,6 +2242,12 @@ void vibe_on_audio(const float *in, float *l, float *r, int frames)
     else if (t == Q_LOOP) bn_loop_toggle(note & 15);
   }
 
+  {
+    unsigned int enabled = 0;
+    for (i = 0; i < LD_SEQ_LANES; i++)
+      if (param_i(P_SEQ_LANE_ENABLE0 + i)) enabled |= 1u << i;
+    ld_seq_set_enabled_mask(enabled);
+  }
   ld_seq_render(frames);
 
   /* DAW/MIDI-clock START only restarts a deck on the rising edge. */
@@ -2227,10 +2395,15 @@ static void draw_pad_grid(void)
     C_ACC, C_GOLD, C_BLUE, C_VIOLET, C_AVO, C_BLUE, C_BLUE, C_VIOLET,
     C_VIOLET, C_GOLD, C_GOLD, C_RED, C_ACC, C_ACC, C_GOLD, C_AVO
   };
-  int p, queued = loop_mode() ? bn_loop_queued() : aget(&pad_queued);
+  int p, pat = param_i(P_SEQ_PATTERN);
+  int queued = loop_mode() ? bn_loop_queued() :
+               (!drum_mode() && !seq_mode() ? aget(&pad_queued) : -1);
   for (p = 0; p < LD_PADS; p++) {
     int col = p & 3, row = p >> 2, x = 8 + col * 116, y = 116 + row * 38;
-    int run = loop_mode() ? bn_loop_playing(p) : aget(&pad_run[p]);
+    int lane = ld_kit_slot_for_note(ld_kit_pad_note(p));
+    int run = loop_mode() ? bn_loop_playing(p) :
+              seq_mode() ? (lane >= 0 && ld_seq_beat_get(pat, lane, param_i(P_SEQ_STEP)) > 0) :
+              !drum_mode() ? aget(&pad_run[p]) : 0;
     int next = queued == p, hit = pad_flash[p], sel = selpad() == p;
     uint32_t c = PAD_COL[p];
     char t[24], n[12];
@@ -2239,11 +2412,12 @@ static void draw_pad_grid(void)
              sel ? C_CREAM : next ? C_VIOLET : (run ? c : 0x3A2B48));
     if (loop_mode()) scpy(t, bn_loop_name(p), sizeof t);
     else if (drum_mode()) scpy(t, LD_KIT_NAME[ld_kit_slot_for_note(ld_kit_pad_note(p))], sizeof t);
+    else if (seq_mode()) scpy(t, lane >= 0 && lane < LD_KITS ? LD_KIT_NAME[lane] : "CHANNEL", sizeof t);
     else scpy(t, beat_name[p], sizeof t);
     vg_text(t, x + 6, y + 3, VG_SMALL, hit > 2 ? C_CREAM : C_CREAM, VG_LEFT);
     scpy(t, "P", 24); scat(t, vg_itoa(p + 1, n), 24);
     vg_text(t, x + 106, y + 3, VG_SMALL, run ? c : next ? C_VIOLET : C_MUTED, VG_RIGHT);
-    if (!drum_mode() && !loop_mode()) {
+    if (!drum_mode() && !loop_mode() && !seq_mode()) {
       int pos = aget(&pad_pos[p]);
       vg_rect(x + 6, y + 25, (int)(100 * pos / 1000), 4, next ? C_VIOLET : c);
     } else {
@@ -2251,15 +2425,17 @@ static void draw_pad_grid(void)
     }
     vibe_led_pad(p, c, run ? 0.55f : next ? 0.25f : 0.0f);
   }
-  if (!drum_mode() && queued >= 0 && queued < LD_PADS) {
+  if (!drum_mode() && !seq_mode() && queued >= 0 && queued < LD_PADS) {
     char t[56], n[12];
     scpy(t, "NEXT: PAD ", sizeof t); scat(t, vg_itoa(queued + 1, n), sizeof t);
     scat(t, " - waits for loop end", sizeof t);
     vg_text(t, 240, 274, VG_SMALL, C_VIOLET, VG_CENTER);
   } else if (loop_mode()) {
-    vg_text("LOOP: pads toggle decks - F3 learns a note", 240, 274, VG_SMALL, C_MUTED, VG_CENTER);
+    vg_text("BEAT: pads toggle audio loops - select a pad to edit", 240, 274, VG_SMALL, C_MUTED, VG_CENTER);
+  } else if (seq_mode()) {
+    vg_text("SEQUENCER: pads select lanes - REC records hits", 240, 274, VG_SMALL, C_MUTED, VG_CENTER);
   } else {
-    vg_text(drum_mode() ? "DRUM: pads / keys / MIDI hit the kit" : "BEAT: press a pad to toggle its MIDI file",
+    vg_text(drum_mode() ? "SAMPLE: pads / keys / MIDI hit the kit" : "MIDI: press a pad to toggle its MIDI file",
             240, 274, VG_SMALL, C_MUTED, VG_CENTER);
   }
 }
@@ -2428,7 +2604,7 @@ static void draw_footer(void)
     int x = 8 + i * 78;
     vg_rect(x, 283, 74, 15, C_PANEL2);
     vg_text(f_label(i), x + 37, 285, VG_SMALL,
-            i == 0 && (drum_mode() || loop_mode()) ? C_ACC : C_CREAM, VG_CENTER);
+            i == 0 && param_i(P_PAD_MODE) != 0 ? C_ACC : C_CREAM, VG_CENTER);
     vg_rect(x, 301, 74, 16, i == ui_page ? C_ACC : C_PANEL);
     vg_text(K_LABEL[i], x + 37, 303, VG_SMALL, i == ui_page ? C_BG : C_MUTED, VG_CENTER);
   }
@@ -2458,7 +2634,7 @@ void vibe_on_draw(uint16_t *fb)
   {
     char t[40];
     scpy(t, PAGE_NAME[ui_page], sizeof t); scat(t, "  ", sizeof t);
-    scat(t, loop_mode() ? "LOOP" : drum_mode() ? "DRUM" : "BEAT", sizeof t);
+    scat(t, seq_mode() ? "SEQ" : loop_mode() ? "BEAT" : drum_mode() ? "SAMPLE" : "MIDI", sizeof t);
     vg_text(t, 470, 10, VG_SMALL, C_MUTED, VG_RIGHT);
   }
   draw_tabs();
@@ -2481,7 +2657,7 @@ void vibe_on_draw(uint16_t *fb)
   vibe_led_button(VB_PLAY, C_AVO, 0.35f);
   vibe_led_button(VB_STOP, C_RED, 0.25f);
   vibe_led_button(VB_REC, C_RED, seq_arm ? 1.0f : 0.15f);
-  vibe_led_button(VB_F1, drum_mode() ? C_ACC : C_BLUE, 0.7f);
+  vibe_led_button(VB_F1, param_i(P_PAD_MODE) ? C_ACC : C_BLUE, 0.7f);
 
   vf_begin();
   for (int i = 0; i < 4; i++) vf_encoder(VE_1 + i, 8 + i * 118, 72, 112, 36);
@@ -2510,7 +2686,7 @@ void vibe_on_draw(uint16_t *fb)
 /* ---- init ------------------------------------------------------------------------------------------- */
 static void init_note_params(void)
 {
-  int i;
+  int i, lane;
   char num[12];
   for (i = 0; i < LD_PADS; i++) {
     scpy(note_id[i], "pad_note_", sizeof note_id[i]);
@@ -2529,6 +2705,43 @@ static void init_note_params(void)
     PARAMS[P_PAD_NOTE0 + i].choices = 0;
     GROUPS[P_PAD_NOTE0 + i] = "F · LOOPS";
     aset(&pv[P_PAD_NOTE0 + i], scaled(PARAMS[P_PAD_NOTE0 + i].def));
+
+    scpy(lane_id[i], "pad_lane_", sizeof lane_id[i]);
+    scat(lane_id[i], vg_itoa(i + 1, num), sizeof lane_id[i]);
+    lane_id_p[i] = lane_id[i];
+    scpy(lane_name[i], "Pad ", sizeof lane_name[i]);
+    scat(lane_name[i], vg_itoa(i + 1, num), sizeof lane_name[i]);
+    scat(lane_name[i], " lane", sizeof lane_name[i]);
+    lane_name_p[i] = lane_name[i];
+    PARAMS[P_PAD_LANE0 + i].id = lane_id_p[i];
+    PARAMS[P_PAD_LANE0 + i].name = lane_name_p[i];
+    PARAMS[P_PAD_LANE0 + i].min = 0.0f;
+    PARAMS[P_PAD_LANE0 + i].max = (float)(LD_SEQ_LANES - 1);
+    lane = ld_kit_slot_for_note(ld_kit_pad_note(i));
+    if (lane < 0 || lane >= LD_SEQ_LANES) lane = 0;
+    PARAMS[P_PAD_LANE0 + i].def = (float)lane;
+    PARAMS[P_PAD_LANE0 + i].unit = "";
+    PARAMS[P_PAD_LANE0 + i].steps = LD_SEQ_LANES;
+    PARAMS[P_PAD_LANE0 + i].choices = LD_KIT_NAME;
+    GROUPS[P_PAD_LANE0 + i] = "G · SEQ";
+  }
+  for (i = 0; i < LD_SEQ_LANES; i++) {
+    scpy(lane_enable_id[i], "seq_lane_enable_", sizeof lane_enable_id[i]);
+    scat(lane_enable_id[i], vg_itoa(i + 1, num), sizeof lane_enable_id[i]);
+    lane_enable_id_p[i] = lane_enable_id[i];
+    scpy(lane_enable_name[i], "Lane ", sizeof lane_enable_name[i]);
+    scat(lane_enable_name[i], vg_itoa(i + 1, num), sizeof lane_enable_name[i]);
+    scat(lane_enable_name[i], " active", sizeof lane_enable_name[i]);
+    lane_enable_name_p[i] = lane_enable_name[i];
+    PARAMS[P_SEQ_LANE_ENABLE0 + i].id = lane_enable_id_p[i];
+    PARAMS[P_SEQ_LANE_ENABLE0 + i].name = lane_enable_name_p[i];
+    PARAMS[P_SEQ_LANE_ENABLE0 + i].min = 0.0f;
+    PARAMS[P_SEQ_LANE_ENABLE0 + i].max = 1.0f;
+    PARAMS[P_SEQ_LANE_ENABLE0 + i].def = 1.0f;
+    PARAMS[P_SEQ_LANE_ENABLE0 + i].unit = "";
+    PARAMS[P_SEQ_LANE_ENABLE0 + i].steps = 2;
+    PARAMS[P_SEQ_LANE_ENABLE0 + i].choices = ENABLE_CHOICES;
+    GROUPS[P_SEQ_LANE_ENABLE0 + i] = "G · SEQ";
   }
 }
 
@@ -2570,7 +2783,7 @@ void vibe_on_init(float sample_rate)
   vibe_editor_tab_color("F", C_BLUE);
   vibe_editor_tab_color("G", C_VIOLET);
   for (i = 0; i < P_COUNT; i++) vibe_editor_control(i, PARAMS[i].steps > 1 ? VIBE_CTL_MENU : VIBE_CTL_KNOB);
-  vibe_param_help(P_PAD_MODE, "BEAT: a pad toggles its beat; another pad waits for the loop end. DRUM: pads, keys and MIDI hit the kit.");
+  vibe_param_help(P_PAD_MODE, "MIDI toggles a pad's MIDI beat; SAMPLE hits the kit; BEAT toggles an audio loop; SEQUENCER selects a lane.");
   vibe_param_help(P_SELECT_PAD, "The pad shown in the grid; A / B or DATA walk through all 16. A MIDI package maps pad1…pad16.");
   vibe_param_help(P_KIT_SLOT, "Kit slot for uploads and patches. Selecting a pad targets that slot; Editor Source / Preset edit the target.");
   vibe_param_help(P_TEMPO, "Tempo for factory beats and MIDI files without a tempo meta event.");
@@ -2582,7 +2795,7 @@ void vibe_on_init(float sample_rate)
   vibe_param_help(P_LOOP_GAIN, "Level of all BEAT-NICK loop decks before the master bus.");
   vibe_param_help(P_LOOP_SYNC, "OFF runs free; BEAT / BAR start a queued deck on the next host grid line.");
   vibe_param_help(P_SEQ_PATTERN, "One of 16 patterns, 16 beats in four bars and 16 kit lanes shown eight at a time; F2 exports it to the pad.");
-  vibe_param_help(P_SEQ_LANE, "Kit lane 1..16. On SEQ, pressing a pad selects its lane; lanes show two pages of eight.");
+  vibe_param_help(P_SEQ_LANE, "Instrument lane 1..16. In the Editor, assign each SEQ pad a lane and toggle its rehearsal on or off.");
   vibe_param_help(P_SEQ_STEP, "Selected beat 1..16. Touch a beat cell or press ENTER to toggle it; REC writes pad notes here.");
   vibe_param_help(P_SEQ_VELOCITY, "Velocity written by a touch, ENTER or a live-recorded pad / MIDI note.");
 
@@ -2601,6 +2814,10 @@ void vibe_on_init(float sample_rate)
   refresh_labels();
 
   ld_kit_init(sr);
+  for (i = 0; i < LD_KITS; i++) {
+    scpy(kit_file_name[i], "DEFAULT ", sizeof kit_file_name[i]);
+    scat(kit_file_name[i], LD_KIT_NAME[i], sizeof kit_file_name[i]);
+  }
   ld_fx_init(sr);
   ld_fm_init(sr);
   ld_opl_init(sr);
@@ -2626,9 +2843,7 @@ void vibe_on_init(float sample_rate)
   sync_patch_params();
   ld_patch_publish();
   aset(&pad_queued, -1);
-  aset(&pad_run[0], 1);
-  audio_run[0] = 1;
-  set_status("ready - BEAT / DRUM / LOOP, 16 patterns, DX2 / DX6 / OPL3");
+  set_status("ready - MIDI / SAMPLE / BEAT / SEQ, 16 patterns, DX2 / DX6 / OPL3");
   status_pending = 1;
   dropped_wait = 1;
   src_want = 1;

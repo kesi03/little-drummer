@@ -140,13 +140,66 @@ function render(e, seconds = 1) {
   }
   return { peak: +peak.toFixed(3), rms: +Math.sqrt(sum / (L.length * 2)).toFixed(4), nan };
 }
+function sequenceLanePeak(enabled) {
+  const e = instantiate().e;
+  editor(e, Buffer.from([0x78, 0, 3, 0, 120])); // pattern 1, lane 4, beat 1
+  e.vibe_wasm_event(10, 62, 0, enabled, 0);      // seq_lane_enable_4
+  editor(e, Buffer.from([0x77, 0, 0]));          // start pattern 1
+  let peak = 0;
+  for (let b = 0; b < 16; b++) {
+    e.vibe_wasm_audio(block, 0);
+    const io = new Float32Array(e.memory.buffer, e.vibe_wasm_io(), 256 * 3);
+    for (let i = 0; i < block; i++)
+      peak = Math.max(peak, Math.abs(io[256 + i]), Math.abs(io[512 + i]));
+  }
+  return peak;
+}
 
 const ctx = instantiate(), e = ctx.e, msgs = [];
 let s = requestStatus(e, msgs, 3);
+const paramSet = (id, value) => e.vibe_wasm_event(10, id, 0, value, 0);
+const modeNames = ['MIDI', 'SAMPLE', 'BEAT', 'SEQUENCER'];
+const modeResults = [];
+for (let mode = 0; mode < modeNames.length; mode++) {
+  editor(e, Buffer.from([0x67, mode]));
+  s = requestStatus(e, msgs, 3);
+  modeResults.push(s ? String(s.mode) : '');
+}
+editor(e, Buffer.from([0x67, 0]));
+s = requestStatus(e, msgs, 3);
+// Per-pad lane choices and the sequencer rehearsal toggle map to real lanes.
+editor(e, Buffer.from([0x67, 3]));
+paramSet(2, 0);                               // select pad 1
+paramSet(43, 3);                             // pad_lane_1 -> instrument lane 4
+paramSet(62, 0);                             // seq_lane_enable_4 -> OFF
+s = requestStatus(e, msgs, 3);
+const mappedLane = s && s.pad_lanes ? Number(s.pad_lanes[0]) : 0;
+const laneDisabled = s && s.lane_enabled ? Number(s.lane_enabled[3]) : -1;
+paramSet(62, 1);
+paramSet(43, 11);                            // restore pad 1's factory lane
+editor(e, Buffer.from([0x67, 0]));
+paramSet(2, 0);
+const enabledLanePeak = sequenceLanePeak(1);
+const disabledLanePeak = sequenceLanePeak(0);
+
+const auditionContext = instantiate();
+editor(auditionContext.e, Buffer.from([0x7B, 3, 112])); // audition sequencer lane 4
+const auditionAudio = render(auditionContext.e, 0.2);
+const auditionStatus = requestStatus(auditionContext.e, [], 3);
+const auditionSteps = auditionStatus && auditionStatus.seq ? String(auditionStatus.seq.steps || '') : '';
+
+const globalKitContext = instantiate();
+editor(globalKitContext.e, Buffer.from([0x7D, 3])); // DX6 source for every kit slot
+const globalKitStatus = requestStatus(globalKitContext.e, [], 3);
+const globalKitApplied = !!globalKitStatus && Array.isArray(globalKitStatus.patches) &&
+  globalKitStatus.patches.length === 16 &&
+  globalKitStatus.patches.every((patch, i) => patch[0] === 3 && patch[1] === i);
+editor(globalKitContext.e, Buffer.from([0x67, 1])); // SAMPLE mode
+editor(globalKitContext.e, Buffer.from([0x30]));     // REHEARSE pad 1
+const globalRehearseAudio = render(globalKitContext.e, 0.2);
 
 // Pad -> patch target: a host slot choice must survive status polling, and a
 // pad choice must retarget the bank to that pad's GM slot.
-const paramSet = (id, value) => e.vibe_wasm_event(10, id, 0, value, 0);
 paramSet(3, 8);                       // kit_slot: slot 9
 s = requestStatus(e, msgs, 3);
 const explicitSlot = s ? Number(s.slot) : 0;
@@ -212,6 +265,14 @@ s = requestStatus(e, msgs, 3);
 const seqCleared = s && s.seq ? String(s.seq.steps || '') : '';
 editor(e, Buffer.from([0x79, 0, 32]));
 
+// Mode-specific CLEAR removes only the selected pad's sequencer lane.
+editor(e, Buffer.from([0x78, 0, 11, 0, 96]));
+editor(e, Buffer.from([0x67, 3]));
+editor(e, Buffer.from([0x7A, 0]));
+s = requestStatus(e, msgs, 3);
+const clearedPadLane = s && s.seq ? String(s.seq.steps || '').slice(11 * 64, 12 * 64) : '';
+editor(e, Buffer.from([0x67, 0]));
+
 // Loop deck: upload a WAV, fetch its waveform, crop it and play it.
 upload(e, msgs, wavFixture(), 5, 3, 'editor-loop.wav');
 s = requestStatus(e, msgs, 2);   // decode status precedes the publish ack
@@ -238,7 +299,15 @@ const out = {
   seq: { step: seqStep, beatOnly, secondBeat, stoppedRec, recStatus, liveBeat, liveRec,
          name: seqName, playing: seqPlaying, arm: seqArm, bank: seqBank,
          lane: seqLane, beat: seqBeat, statusBytes, ...seqAudio,
-         cleared: seqCleared.length === 1024 && !seqCleared.includes('1') },
+         cleared: seqCleared.length === 1024 && !seqCleared.includes('1'),
+         clearedPadLane: clearedPadLane.length === 64 && !clearedPadLane.includes('1') },
+  modes: modeResults,
+  sequenceLaneToggle: { mappedLane, laneDisabled, enabledPeak: +enabledLanePeak.toFixed(3),
+                        disabledPeak: +disabledLanePeak.toFixed(3) },
+  audition: { peak: auditionAudio.peak, nan: auditionAudio.nan,
+              patternUnchanged: auditionSteps.length === 1024 && !auditionSteps.includes('1') },
+  globalKit: { appliedToAllPads: globalKitApplied },
+  globalRehearse: { peak: globalRehearseAudio.peak, nan: globalRehearseAudio.nan },
   loop: { valid: loop ? loop[1] : 0, frames: loop ? loop[2] : 0, name: loop ? loop[0] : '',
           waveFrames, waveNonZero, cropStatus, ...loopAudio },
   logs: ctx.logs
@@ -249,6 +318,12 @@ let ok = true;
 if (explicitSlot !== 9 || bankStatus.source !== 2 || bankStatus.preset !== 7 ||
     !explicitPatch || explicitPatch[0] !== 2 || explicitPatch[1] !== 7 ||
     padFollowSlot !== 1 || padMappedSlot !== 1 || padMappedNote !== 36) ok = false;
+if (modeResults.some((name, i) => name !== modeNames[i])) ok = false;
+if (mappedLane !== 4 || laneDisabled !== 0 || enabledLanePeak < 0.05 ||
+    disabledLanePeak > 0.001) ok = false;
+if (auditionAudio.peak < 0.05 || auditionAudio.nan || !out.audition.patternUnchanged) ok = false;
+if (!globalKitApplied) ok = false;
+if (globalRehearseAudio.peak < 0.05 || globalRehearseAudio.nan) ok = false;
 if (!patch || patch[0] !== 3 || patch[1] !== 5) ok = false;
 if (!/patches saved/.test(out.patch.saveStatus)) ok = false;
 if (seqStep !== '1' || beatOnly !== '1000' || secondBeat !== '1000' ||
@@ -256,7 +331,7 @@ if (seqStep !== '1' || beatOnly !== '1000' || secondBeat !== '1000' ||
     seqName !== 'TESTBEAT' || seqPlaying !== 1 || seqArm !== 1 ||
     seqBank !== 2 || seqLane !== 12 || seqBeat !== 16 ||
     statusBytes > 4096 || seqAudio.nan) ok = false;
-if (!out.seq.cleared) ok = false;
+if (!out.seq.cleared || !out.seq.clearedPadLane) ok = false;
 if (!loop || loop[1] !== 1 || loop[2] < 9000 || !wave || waveFrames < 9000 || !waveNonZero) ok = false;
 if (!/loop cropped/.test(cropStatus) || loopAudio.nan || loopAudio.peak < 0.01) ok = false;
 if (!ok) process.exitCode = 1;

@@ -9,6 +9,6 @@ if [ -z "${HOME:-}" ]; then HOME="${USERPROFILE:-$ROOT}"; export HOME; fi
 # little-drummer's repository root is the SDK, so there is nothing to fetch.
 
 sh tools/build.sh firmware/little-drummer
-python3 scripts/package.py
+python scripts/package.py
 node tools/vibe-check.mjs build/little-drummer.wasm \
   --manifest firmware/little-drummer/firmware.json --seconds 5

@@ -56,6 +56,7 @@ int  ld_seq_playing(void);              /* as requested by the last command */
 int  ld_seq_position(void);             /* 0..63 playhead, updated each render */
 
 void ld_seq_render(int frames);         /* audio flow only */
+void ld_seq_set_enabled_mask(unsigned int mask); /* audio flow only; bit per instrument lane */
 
 /* Control flow: choose where sequencer hits go.  The firmware installs its
  * patch-aware trigger here; the default is the plain kit trigger. */

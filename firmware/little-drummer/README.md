@@ -1,11 +1,12 @@
 # LITTLE DRUMMER 2.1.1
 
-A 16-pad drum machine for VIBE FM (SDK 29, protocol 7). It plays immediately: a reduced DrumGizmo ShittyKit kit, a synth fallback, four factory MIDI beats and sixteen BEAT-NICK loop decks are built in. The custom Editor adds kit/MIDI/loop package uploads, sound-source presets, a loop waveform editor with note learn and crop, and a 16-pattern beat sequencer. The firmware stays fully playable without the Editor.
+A 16-pad drum machine for VIBE FM (SDK 29, protocol 7). It starts silent and ready to play: a reduced DrumGizmo ShittyKit kit, a synth fallback, four factory MIDI beats and sixteen BEAT-NICK loop decks are built in. Choose one global pad mode: MIDI, SAMPLE, BEAT or SEQUENCER. In the Editor, each pad row shows its MIDI note and mode-specific file or lane, with REHEARSE / LOAD / CLEAR actions when available. The custom Editor also adds sound-source presets, a loop waveform editor with note learn and crop, and a 16-pattern beat sequencer. The firmware stays fully playable without the Editor.
 
 ## What is new in 2.1.1
 
 - **Pad → patch workflow.** Selecting a pad (Editor click, touch, pad button or parameter) now targets that pad's General MIDI kit slot. `KIT SLOT`, `KIT SOUND` and `PRESET` follow the target, so choosing a slot in the Editor's combo no longer snaps back on the next status poll.
 - **Patch readout.** The Editor patch card shows `PAD n · MIDI note → kit voice · SLOT n name · SOURCE · PRESET n · patch name`; the patch grid shows each slot's source, preset number and name. Source / Preset always edit the currently targeted slot.
+- **Four pad modes.** F1 cycles MIDI → SAMPLE → BEAT → SEQUENCER. The Editor selects the same global mode and shows 16 mode-aware pads; SEQUENCER pads choose an instrument lane and toggle that lane's rehearsal on or off.
 
 The 2.1.0 beat grid, live REC, MIDI file import and all audio behaviour are unchanged.
 
@@ -17,7 +18,7 @@ The 2.1.0 beat grid, live REC, MIDI file import and all audio behaviour are unch
 
 Earlier 2.0.0 features, all retained:
 
-- **Three pad modes.** **F1** cycles **BEAT → DRUM → LOOP → BEAT**. Mode changes stop beats, the sequencer and loop decks so the next press starts cleanly.
+- **Pad modes.** Mode changes stop beats, the sequencer and loop decks so the next press starts cleanly.
 - **FM and OPL3 drum presets.** Every kit slot can play `SAMPLE`, `SYNTH`, `DX2`, `DX6` or `OPL3`, with 16 factory presets per source. DX2 is a compact 2-op engine; DX6 is a six-operator DX7-style engine with patch ideas credited to `fm1-emu`; OPL3 uses hand-written YMF262 recipes. Keys, pads, MIDI beats and the sequencer all go through the same patch bank and sound the same.
 - **Patch persistence.** **F5** / a DAW save writes `little-drummer-state`, `ld-patches-v1` and `ld-seq-v1` to `vibe_store` and restores them at startup. The Editor can export a shareable `patches.ldp` file (`LDP1` format, CRC-checked, layout-tagged) into `VIBE FM/little-drummer/` and reload the newest `.ldp` from host media.
 - **BEAT-NICK loops.** 16 stereo decks (about 5.3 s each at 48 kHz) decode WAV, MP3, FLAC, AIFF and REX from host media or Editor uploads. Pads or learned notes toggle decks; a different deck waits for the running loop end, just like the 1.3.2 MIDI-beat handoff. DAW sync can be OFF, BEAT or BAR.
@@ -29,10 +30,10 @@ Release history: **1.3.2** introduced beat-pad queueing at the loop end; **1.3.1
 
 ## Modes and controls
 
-| Control | BEAT (default) | DRUM | LOOP | SEQ |
+| Control | MIDI (default) | SAMPLE | BEAT | SEQUENCER |
 | --- | --- | --- | --- | --- |
-| Pads 1–16 | Toggle that pad's MIDI beat; another pad queues at the loop end | Hit that pad's kit voice | Toggle that pad's loop deck; another deck queues at the loop end | Play the kit and select that lane; with REC, write the beat too |
-| Keys / MIDI notes | Hit the kit | Hit the kit | Toggle the deck assigned to that note | Hit the kit; with REC, write its lane and beat |
+| Pads 1–16 | Toggle that pad's MIDI beat; another pad queues at the loop end | Hit that pad's kit voice | Toggle that pad's loop deck; another deck queues at the loop end | Select its instrument lane; toggle rehearsal to enable / mute that lane |
+| Keys / MIDI notes | Trigger the MIDI-mapped pad | Hit the kit | Toggle the deck assigned to that note | Hit the kit; with REC on the SEQ page, write its lane and beat |
 | F1 | Next mode | Next mode | Next mode | Next mode |
 | F2 | Open the selected file / restore the selected factory beat | Open the selected file | Open the selected loop file | Export the pattern to the pad |
 | F3 | Play the selected pad | Hit the selected kit voice | Learn a note for the selected pad | Play / stop the pattern |
@@ -129,7 +130,7 @@ The page in `editor/` is firmware-owned and talks only through `window.vibe`. It
 
 ```json
 {
-  "page": "LOOP", "mode": "LOOP", "pad": 6, "slot": 4,
+  "page": "LOOP", "mode": "BEAT", "pad": 6, "slot": 4,
   "source": 3, "preset": 5, "pad_note": 44, "pad_slot": 7,
   "status": "loop cropped", "learn": 0,
   "queued": 0, "beats": ["FOUR FLOOR", "..."], "positions": [0, "..."],
@@ -153,9 +154,10 @@ Commands (single-byte unless noted):
 | `0x20` | Post JSON status |
 | `0x21` | Save all (`F5`) |
 | `0x22` / `0x23` | Stop everything |
-| `0x60` | Cycle BEAT / DRUM / LOOP |
+| `0x60` | Cycle MIDI / SAMPLE / BEAT / SEQUENCER |
 | `0x61` / `0x62` | Next / previous page |
 | `0x63`–`0x66` | Open KIT / BEAT / LOOP / SEQ page |
+| `0x67 [mode]` | Select MIDI `0`, SAMPLE `1`, BEAT `2` or SEQUENCER `3` |
 | `0x70 [slot,src,preset]` | Set one slot's sound source and factory preset |
 | `0x71 [1\|2\|3]` | Save bank / export `patches.ldp` / reload media |
 | `0x72 [slot]` | Clear a loop deck |
@@ -167,6 +169,7 @@ Commands (single-byte unless noted):
 | `0x77 [4,pattern,1\|0]` | Arm / disarm live beat recording (no fourth byte toggles) |
 | `0x78 [pattern,lane,beat,vel]` | Write one beat (first stored slot, others cleared) |
 | `0x79 [pattern,name...]` | Name a pattern |
+| `0x7A [pad]` | Clear the selected pad's content in the current mode |
 
 Upload framing: `[0x10][len:4][slot][kind][nameLen][flags][name]`, then `[0x11][offset:4][data]` chunks of at most 2048 bytes, then `[0x12]` to commit. `kind` is `1` kit WAV, `2` MIDI beat, `3` loop audio; `flags & 1` suppresses autoplay for ZIP-derived files.
 

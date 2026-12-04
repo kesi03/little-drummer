@@ -41,6 +41,7 @@ typedef struct {
 
 /* Kit slot names follow General MIDI percussion plus DrumGizmo-style aliases. */
 extern const char *const LD_KIT_NAME[LD_KITS];
+extern const char *const LD_GM_KIT_NAME[LD_KITS];
 extern const uint8_t LD_KIT_NOTE[LD_KITS];
 
 int  ld_kit_slot_for_note(int note);   /* GM note -> kit slot */

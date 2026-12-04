@@ -12,6 +12,7 @@ typedef struct {
 
 void  ld_kit_init(float sr);
 void  ld_kit_trigger(int note, int vel, float pan);   /* audio flow only */
+void  ld_kit_trigger_synth(int note, int vel, float pan); /* bypass samples */
 void  ld_kit_render(float *l, float *r, int n, const ld_kit_ctrl *c); /* audio flow only */
 
 /* Control flow: pad 0..15 -> GM note, and a note -> its kit slot. */
@@ -25,5 +26,6 @@ float *ld_kit_sample_buf(int slot);
 void  ld_kit_sample_commit(int slot, int frames, int rate, int channels);
 void  ld_kit_sample_abort(int slot);
 int   ld_kit_sample_frames(int slot);
+int   ld_kit_sample_factory(int slot);  /* control flow; 0 until the audio flow releases the slot */
 
 #endif

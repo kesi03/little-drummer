@@ -280,13 +280,11 @@ void ld_patch_publish(void)
   ld_patch_poll();
 }
 
-void ld_patch_set_factory(int slot, int src, int preset)
+static void ld_patch_assign_factory(ld_slot_patch *p, int src, int preset)
 {
-  ld_slot_patch *p;
-  if (slot < 0 || slot >= LD_PATCH_SLOTS) return;
   if (src < 0 || src >= LD_SRC_N) src = LD_SRC_SAMPLE;
   if (preset < 0) preset = 0;
-  p = &g_ld_patches[slot];
+  if (preset > 15) preset = 15;
   p->src = src;
   p->preset = preset;
   p->user = 0;
@@ -303,6 +301,32 @@ void ld_patch_set_factory(int slot, int src, int preset)
   if (src == LD_SRC_DX2) p->dx2 = ld_patch_default_dx2(preset);
   else if (src == LD_SRC_DX6) p->dx6 = ld_patch_default_dx6(preset);
   else if (src == LD_SRC_OPL3) p->opl = ld_patch_default_opl(preset);
+}
+
+void ld_patch_set_factory(int slot, int src, int preset)
+{
+  if (slot < 0 || slot >= LD_PATCH_SLOTS) return;
+  ld_patch_assign_factory(&g_ld_patches[slot], src, preset);
+  ld_patch_publish();
+}
+
+void ld_patch_set_factory_all(int src, int preset)
+{
+  int i;
+  for (i = 0; i < LD_PATCH_SLOTS; i++)
+    ld_patch_assign_factory(&g_ld_patches[i], src, preset);
+  ld_patch_publish();
+}
+
+void ld_patch_set_source_all(int src)
+{
+  int i;
+  if (src < 0 || src >= LD_SRC_N) src = LD_SRC_SAMPLE;
+  for (i = 0; i < LD_PATCH_SLOTS; i++) {
+    int preset = g_ld_patches[i].preset;
+    if (preset < 0 || preset > 15) preset = 0;
+    ld_patch_assign_factory(&g_ld_patches[i], src, preset);
+  }
   ld_patch_publish();
 }
 

@@ -49,6 +49,7 @@ static int a_running, a_pat, a_step, a_fire_now;
 static float a_phase, a_bpm, a_swing;       /* a_phase: fraction of a_step */
 static int seen_gen;
 static volatile int seq_playhead;           /* audio writes, display reads */
+static unsigned int enabled_lanes = 0xFFFFu; /* audio flow only */
 
 /* Set once from the control flow in vibe_on_init.  The firmware routes sequencer
  * hits through the same per-slot source selection as keys and MIDI notes. */
@@ -247,12 +248,19 @@ static void seq_fire(void)
 {
   int lane;
   for (lane = 0; lane < LD_SEQ_LANES; lane++) {
-    int vel = __atomic_load_n(&seq_data[a_pat][lane][a_step], __ATOMIC_ACQUIRE);
+    int vel;
+    if (!(enabled_lanes & (1u << lane))) continue;
+    vel = __atomic_load_n(&seq_data[a_pat][lane][a_step], __ATOMIC_ACQUIRE);
     if (vel < 1 || vel > 127) continue;
     /* Our lanes are kit slots; LD_KIT_NOTE maps a slot back to its GM note. */
     if (seq_trigger) seq_trigger((int)LD_KIT_NOTE[lane], vel, ((lane % 5) - 2) * 0.20f);
     else ld_kit_trigger((int)LD_KIT_NOTE[lane], vel, ((lane % 5) - 2) * 0.20f);
   }
+}
+
+void ld_seq_set_enabled_mask(unsigned int mask)
+{
+  enabled_lanes = mask;
 }
 
 /* Sixteenth-note steps per frame. bpm/15 is 16ths per second; swing delays

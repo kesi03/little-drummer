@@ -44,6 +44,8 @@ extern ld_slot_patch g_ld_patches[LD_PATCH_SLOTS];
  * is an asynchronous state machine driven from the draw/event flow. */
 void ld_patch_init(void);                    /* fill factory defaults; call in vibe_on_init */
 void ld_patch_set_factory(int slot,int src,int preset);
+void ld_patch_set_factory_all(int src,int preset);
+void ld_patch_set_source_all(int src);
 int  ld_patch_store_save(void);              /* vibe_store_write, control flow */
 int  ld_patch_store_load(void);              /* vibe_store_read, control flow; returns 1 if loaded */
 void ld_patch_media_export(void);            /* start async export, control flow */

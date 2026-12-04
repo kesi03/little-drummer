@@ -102,7 +102,7 @@ function getStatus(e) {
 function render(e, note) {
   const total = Math.ceil(seconds * sr / block);
   const L = new Float32Array(total * block), R = new Float32Array(total * block);
-  e.vibe_wasm_event(9, note, 1, 0.94, 0);
+  if (note !== null && note !== undefined) e.vibe_wasm_event(9, note, 1, 0.94, 0);
   for (let b = 0; b < total; b++) {
     e.vibe_wasm_audio(block, 0);
     const io = new Float32Array(e.memory.buffer, e.vibe_wasm_io(), 256 * 3);
@@ -123,7 +123,14 @@ function render(e, note) {
 
 const wav = instantiate();
 const wavUpload = upload(wav.e, `${fixtureDir}/drumgizmo-shittykit/slot00-kick.wav`, 0, 1);
-const wavAudio = render(wav.e, 36);
+const wavStatus = getStatus(wav.e);
+editor(wav.e, Buffer.from([0x67, 1])); // SAMPLE mode
+editor(wav.e, Buffer.from([0x3B]));    // REHEARSE pad 12, mapped to sample slot 0
+const wavAudio = render(wav.e, null);
+editor(wav.e, Buffer.from([0x7D, 3]));    // switch all pads to DX6, retaining their presets
+const dx6Status = getStatus(wav.e);
+editor(wav.e, Buffer.from([0x3B]));    // the same REHEARSE action now plays DX6
+const dx6Audio = render(wav.e, null);
 
 const midi = instantiate();
 const midiUpload = upload(midi.e, `${fixtureDir}/test-beat.mid`, 1, 2);
@@ -143,11 +150,17 @@ const beatImport = importedSteps.length === 1024 && importedHits > 0 && sixteent
 const quiet = instantiate();
 const quietUpload = upload(quiet.e, `${fixtureDir}/test-beat.mid`, 2, 2, true);
 
-const out = { wav: { ...wavUpload, ...wavAudio },
+const out = { wav: { ...wavUpload, sampleName: wavStatus && wavStatus.samples ? wavStatus.samples[0] : '', ...wavAudio },
+              dx6: { source: dx6Status ? dx6Status.source : -1,
+                     bankSource: dx6Status && dx6Status.patches ? dx6Status.patches[0][0] : -1,
+                     ...dx6Audio },
               midi: { ...midiUpload, ...midiAudio, importedHits, sixteenths, beatImport },
               quiet: quietUpload, logs: wav.logs };
 console.log(JSON.stringify(out));
 if (!/kit WAV loaded/.test(out.wav.status) || out.wav.peak < 0.05 || out.wav.nan) process.exitCode = 1;
+if (out.wav.sampleName !== 'slot00-kick.wav') process.exitCode = 1;
+if (out.dx6.source !== 3 || out.dx6.bankSource !== 3 ||
+    out.dx6.peak < 0.05 || out.dx6.nan || out.dx6.hash === out.wav.hash) process.exitCode = 1;
 if (!/beat loaded/.test(out.midi.status) || out.midi.nan) process.exitCode = 1;
 if (!beatImport) process.exitCode = 1;
 if (!/press pad to play/.test(out.quiet.status)) process.exitCode = 1;
